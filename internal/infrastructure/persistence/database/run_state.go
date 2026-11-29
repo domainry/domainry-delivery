@@ -3,7 +3,9 @@ package database
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/domainry/domainry-delivery/internal/domain"
@@ -198,10 +200,80 @@ func (store *Store) persistRunRelations(ctx context.Context, transaction sqlhost
 	if err := store.replaceRunComponents(ctx, transaction, TableReleaseChecks, "check_id", run.WorkspaceID, run.ID, len(run.ReleaseChecks), func(index int) (string, any) { return run.ReleaseChecks[index].ID, run.ReleaseChecks[index] }); err != nil {
 		return err
 	}
-	if err := store.persistMutableRunComponents(ctx, transaction, TableReleases, "release_id", run.WorkspaceID, run.ID, len(run.Releases), func(index int) (string, any) { return run.Releases[index].ID, run.Releases[index] }); err != nil {
+	if err := store.persistReleases(ctx, transaction, run); err != nil {
 		return err
 	}
 	return store.persistImmutableRunComponents(ctx, transaction, TableActivity, "event_id", run.WorkspaceID, run.ID, len(run.Activity), func(index int) (string, any) { return run.Activity[index].ID, run.Activity[index] })
+}
+
+func (store *Store) persistReleases(ctx context.Context, transaction sqlhost.DBTX, run deliveryrun.DeliveryRun) error {
+	for ordinal, release := range run.Releases {
+		raw, err := utcjson.Marshal(release)
+		if err != nil {
+			return storageError(err)
+		}
+		insert := ormquery.NewWorkspaceInsertBuilder(store.renderer, TableReleases, run.WorkspaceID).
+			Columns("run_id", "release_id", "ordinal", "status", "artifacts_complete", "created_at", "value_json").
+			Values(run.ID, release.ID, ordinal, release.Status, releaseArtifactsComplete(release), release.CreatedAt.UnixMilli(), raw)
+		insert, err = store.profile.ApplyUpsert(insert, []string{"workspace_id", "run_id", "release_id"},
+			ormquery.AssignExpression("ordinal", ormquery.InsertedValue("ordinal")),
+			ormquery.AssignExpression("status", ormquery.InsertedValue("status")),
+			ormquery.AssignExpression("artifacts_complete", ormquery.InsertedValue("artifacts_complete")),
+			ormquery.AssignExpression("created_at", ormquery.InsertedValue("created_at")),
+			ormquery.AssignExpression("value_json", ormquery.InsertedValue("value_json")),
+		)
+		if err != nil {
+			return storageError(err)
+		}
+		statement, arguments, err := insert.Build()
+		if err != nil {
+			return storageError(err)
+		}
+		if _, err := transaction.ExecContext(ctx, statement, arguments...); err != nil {
+			return storageError(err)
+		}
+		for _, attempt := range release.DeploymentAttempts {
+			if err := store.persistReleaseAttempt(ctx, transaction, run.WorkspaceID, run.ID, release.ID, attempt); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (store *Store) persistReleaseAttempt(ctx context.Context, transaction sqlhost.DBTX, workspaceID, runID, releaseID string, attempt deliveryrun.DeploymentAttempt) error {
+	var resolvedAt any
+	if attempt.ResolvedAt != nil {
+		resolvedAt = attempt.ResolvedAt.UnixMilli()
+	}
+	insert := ormquery.NewWorkspaceInsertBuilder(store.renderer, TableReleaseAttempts, workspaceID).
+		Columns("run_id", "release_id", "attempt_id", "outcome", "started_at", "resolved_at").
+		Values(runID, releaseID, attempt.ID, attempt.Outcome, attempt.StartedAt.UnixMilli(), resolvedAt)
+	insert, err := store.profile.ApplyUpsert(insert, []string{"workspace_id", "run_id", "release_id", "attempt_id"},
+		ormquery.AssignExpression("outcome", ormquery.InsertedValue("outcome")),
+		ormquery.AssignExpression("started_at", ormquery.InsertedValue("started_at")),
+		ormquery.AssignExpression("resolved_at", ormquery.InsertedValue("resolved_at")),
+	)
+	if err != nil {
+		return storageError(err)
+	}
+	statement, arguments, err := insert.Build()
+	if err != nil {
+		return storageError(err)
+	}
+	if _, err := transaction.ExecContext(ctx, statement, arguments...); err != nil {
+		return storageError(err)
+	}
+	return nil
+}
+
+func releaseArtifactsComplete(release deliveryrun.Release) bool {
+	if strings.TrimSpace(release.Version) == "" || strings.TrimSpace(release.CodeRevision) == "" || release.ProductRevision == 0 || strings.TrimSpace(release.ProductRevisionRef) == "" || strings.TrimSpace(release.EnvironmentRef) == "" {
+		return false
+	}
+	modelHash := strings.TrimSpace(release.ModelSHA256)
+	decoded, err := hex.DecodeString(modelHash)
+	return err == nil && len(decoded) == 32
 }
 
 type componentAt func(int) (string, any)

@@ -16,8 +16,10 @@ import (
 	"github.com/domainry/domainry-delivery/internal/domain/product"
 	"github.com/domainry/domainry-delivery/internal/infrastructure/attachmentstorage"
 	deliverydb "github.com/domainry/domainry-delivery/internal/infrastructure/persistence/database"
+	deliverymonitoring "github.com/domainry/domainry-delivery/internal/monitoring"
 	"github.com/domainry/domainry-delivery/internal/presentation"
 	"github.com/domainry/domainry-delivery/internal/utcjson"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 )
 
 type Factory struct{}
@@ -46,16 +48,28 @@ func (factory *Factory) OpenModule(ctx context.Context, reference deliverysdk.Ap
 	if err != nil {
 		return nil, err
 	}
+	provider, err := deliverymonitoring.NewProvider(store, "module")
+	if err != nil {
+		return nil, err
+	}
 	return &Binding{runtimeID: reference.RuntimeID, store: store, service: application.NewService(application.Ports{
 		Products: store, Runs: store, Lifecycle: store, Conversations: store,
 		Attachments: attachments, AttachmentRecords: store,
-	})}, nil
+	}), monitoringProvider: provider}, nil
 }
 
 type Binding struct {
-	runtimeID string
-	store     *deliverydb.Store
-	service   *application.Service
+	runtimeID          string
+	store              *deliverydb.Store
+	service            *application.Service
+	monitoringProvider monitoringmodulehost.Provider
+}
+
+func (binding *Binding) MonitoringProvider() monitoringmodulehost.Provider {
+	if binding == nil {
+		return nil
+	}
+	return binding.monitoringProvider
 }
 
 func (binding *Binding) Descriptor() deliverysdk.Descriptor {
@@ -196,3 +210,6 @@ func toSDKError(ctx context.Context, err error) error {
 
 var _ deliverysdk.Factory = (*Factory)(nil)
 var _ deliverysdk.Binding = (*Binding)(nil)
+var _ interface {
+	MonitoringProvider() monitoringmodulehost.Provider
+} = (*Binding)(nil)

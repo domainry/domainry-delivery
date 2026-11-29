@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -17,6 +20,11 @@ import (
 	bridgemodule "github.com/domainry/domainry-identity-bridge/module"
 	identityprincipal "github.com/domainry/domainry-identity-sdk/authorization/principal"
 	identityhttpmiddleware "github.com/domainry/domainry-identity-sdk/httpmiddleware"
+	monitoringsdk "github.com/domainry/domainry-monitoring-sdk"
+	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
+	monitoringopenmetrics "github.com/domainry/domainry-monitoring-sdk/openmetrics"
+	monitoringtargethttp "github.com/domainry/domainry-monitoring-sdk/targethttp"
 
 	deliverysaas "github.com/domainry/domainry-delivery/internal/assembly/saas"
 	httpapi "github.com/domainry/domainry-delivery/internal/transport/http"
@@ -31,7 +39,8 @@ func main() {
 func run() (runErr error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	observability, err := processhost.Open(ctx, processhost.Config{ServiceName: "domainry-delivery"})
+	serviceVersion := env("DELIVERY_SERVICE_VERSION", "dev")
+	observability, err := processhost.Open(ctx, processhost.Config{ServiceName: "domainry-delivery", ServiceVersion: serviceVersion})
 	if err != nil {
 		return err
 	}
@@ -53,9 +62,29 @@ func run() (runErr error) {
 		return err
 	}
 	defer func() { _ = applicationRuntime.Close() }()
+	runtimeID := env("DELIVERY_RUNTIME_ID", "domainry-delivery-dev")
+	monitoringProvider := applicationRuntime.MonitoringProvider()
+	if monitoringProvider == nil {
+		return fmt.Errorf("Delivery standalone monitoring provider is required")
+	}
+	monitoringHost := standaloneMonitoringHost{
+		identity: monitoringcontract.Identity{ServiceName: "domainry-delivery", ServiceVersion: serviceVersion},
+		provider: monitoringProvider,
+	}
+	if err := observability.RegisterMetricsProvider(processhost.MetricsProviderFunc(func(metricsCtx context.Context, writer io.Writer) error {
+		return monitoringopenmetrics.WriteHost(metricsCtx, writer, runtimeID, monitoringHost)
+	})); err != nil {
+		return err
+	}
+	monitoringTarget, err := monitoringtargethttp.New(monitoringtargethttp.Config{
+		Application: monitoringsdk.ApplicationRef{RuntimeID: runtimeID}, Host: monitoringHost, Token: strings.TrimSpace(os.Getenv("DELIVERY_OPERATIONS_ACCESS_TOKEN")),
+	})
+	if err != nil {
+		return err
+	}
 
 	service := applicationRuntime.Service
-	deliveryHandler := httpapi.New(service, env("DELIVERY_RUNTIME_ID", "domainry-delivery-dev"))
+	deliveryHandler := httpapi.New(service, runtimeID)
 	serverAddr := env("DELIVERY_ADDR", "127.0.0.1:8096")
 	startupFailure = logging.Failure{Stage: "identity_initialize", Dependency: "identity"}
 	authenticatedHandler, identityRoutes, closeIdentity, _, err := authenticatedDeliveryHandler(ctx, serverAddr, applicationRuntime, deliveryHandler)
@@ -65,7 +94,7 @@ func run() (runErr error) {
 	defer closeIdentity()
 	server := &http.Server{
 		Addr:              serverAddr,
-		Handler:           observability.Handler("public", publicDeliveryRoutes(deliveryHandler, authenticatedHandler, identityRoutes)),
+		Handler:           deliveryHTTPHandler(publicDeliveryRoutes(deliveryHandler, authenticatedHandler, identityRoutes), monitoringTarget.Routes(), observability),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -93,6 +122,38 @@ func run() (runErr error) {
 		defer cancel()
 		return server.Shutdown(shutdownCtx)
 	}
+}
+
+type standaloneMonitoringHost struct {
+	identity monitoringcontract.Identity
+	provider monitoringmodulehost.Provider
+}
+
+func (host standaloneMonitoringHost) Identity() monitoringcontract.Identity { return host.identity }
+
+func (host standaloneMonitoringHost) Providers() []monitoringmodulehost.Provider {
+	return []monitoringmodulehost.Provider{host.provider}
+}
+
+func deliveryHTTPHandler(public, operations http.Handler, observability *processhost.Host) http.Handler {
+	if public == nil {
+		public = http.NotFoundHandler()
+	}
+	if operations == nil {
+		operations = http.NotFoundHandler()
+	}
+	if observability != nil {
+		public = observability.Handler("public", public)
+		operations = observability.Handler("ops", operations)
+	}
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/metrics", monitoringsdk.InternalDescriptorPath, monitoringsdk.InternalSnapshotPath:
+			operations.ServeHTTP(response, request)
+		default:
+			public.ServeHTTP(response, request)
+		}
+	})
 }
 
 func authenticatedDeliveryHandler(ctx context.Context, serverAddr string, applicationRuntime *deliverysaas.Application, handler http.Handler) (http.Handler, map[string]http.Handler, func(), bool, error) {

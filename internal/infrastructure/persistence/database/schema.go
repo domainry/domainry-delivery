@@ -20,6 +20,7 @@ const (
 	TableQualityRuns        = "quality_runs"
 	TableReleaseChecks      = "release_checks"
 	TableReleases           = "releases"
+	TableReleaseAttempts    = "release_attempts"
 	TableActivity           = "activity"
 	TableFeatureMessages    = "feature_messages"
 	TableFeatureAttachments = "feature_attachments"
@@ -29,7 +30,7 @@ func baselineTables() []string {
 	return []string{
 		TableProducts, TableProductRevisions, TableFeatures, TableFeatureRevisions,
 		TableRuns, TableDeliveryUnits, TableTestCases, TableQualityRuns,
-		TableReleaseChecks, TableReleases, TableActivity, TableFeatureMessages, TableFeatureAttachments,
+		TableReleaseChecks, TableReleases, TableReleaseAttempts, TableActivity, TableFeatureMessages, TableFeatureAttachments,
 	}
 }
 
@@ -65,6 +66,7 @@ func SchemaOwnership() []schemaownership.Table {
 		dependent(TableQualityRuns, []string{"workspace_id", "run_id", "quality_run_id"}, "workspace run components", "run deletion removes quality runs"),
 		dependent(TableReleaseChecks, []string{"workspace_id", "run_id", "check_id"}, "workspace run components", "run deletion removes release checks"),
 		dependent(TableReleases, []string{"workspace_id", "run_id", "release_id"}, "workspace run components", "run deletion removes release snapshots"),
+		dependent(TableReleaseAttempts, []string{"workspace_id", "run_id", "release_id", "attempt_id"}, "bounded monitoring aggregate by terminal time", "run deletion removes deployment attempts"),
 		dependent(TableActivity, []string{"workspace_id", "run_id", "event_id"}, "workspace run activity", "run deletion removes activity"),
 		entity(TableFeatureMessages, "message_id", "delmsg", "workspace product feature message cursor", "workspace deletion removes archived feature messages"),
 		entity(TableFeatureAttachments, "attachment_id", "delatt", "workspace product feature attachment identity", "workspace deletion removes attachment metadata and objects"),
@@ -155,7 +157,8 @@ func schemaStatements(driver string, renderer baseSQLRenderer) ([]string, error)
 		{name: TableTestCases, builder: componentTable(named, TableTestCases, "test_case_id")},
 		{name: TableQualityRuns, builder: componentTable(named, TableQualityRuns, "quality_run_id")},
 		{name: TableReleaseChecks, builder: componentTable(named, TableReleaseChecks, "check_id")},
-		{name: TableReleases, builder: componentTable(named, TableReleases, "release_id")},
+		{name: TableReleases, builder: releasesTable(named)},
+		{name: TableReleaseAttempts, builder: releaseAttemptsTable(named)},
 		{name: TableActivity, builder: componentTable(named, TableActivity, "event_id")},
 	}
 	statements := make([]string, 0, len(tables)+3)
@@ -177,6 +180,8 @@ func schemaStatements(driver string, renderer baseSQLRenderer) ([]string, error)
 		{name: "products_updated", table: TableProducts, columns: []string{"workspace_id", "updated_at", "product_id"}},
 		{name: "features_queue", table: TableFeatures, columns: []string{"workspace_id", "product_id", "status", "delivery_sequence"}},
 		{name: "runs_product_stage", table: TableRuns, columns: []string{"workspace_id", "product_id", "stage", "updated_at"}},
+		{name: "releases_monitoring", table: TableReleases, columns: []string{"status", "created_at"}},
+		{name: "release_attempts_monitoring", table: TableReleaseAttempts, columns: []string{"resolved_at", "outcome"}},
 	} {
 		builder := profile.ApplyCreateIndex(ormschema.NewIndex(named, index.name, index.table).Columns(index.columns...))
 		statement, arguments, buildErr := builder.Build()
@@ -284,6 +289,31 @@ func componentTable(renderer ormschema.Renderer, table, idColumn string) *ormsch
 		requiredColumn("ordinal", ormschema.BigInt()),
 		requiredColumn("value_json", ormschema.Binary()),
 	).PrimaryKey("id").Unique("workspace_id", "run_id", idColumn)
+}
+
+func releasesTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
+	return ormschema.NewTableWithRequiredColumns(renderer, TableReleases, physicalID()).IfNotExists().Columns(
+		requiredColumn("workspace_id", ormschema.TextKey(191)),
+		requiredColumn("run_id", ormschema.TextKey(191)),
+		requiredColumn("release_id", ormschema.TextKey(191)),
+		requiredColumn("ordinal", ormschema.BigInt()),
+		requiredColumn("status", ormschema.TextKey(64)),
+		requiredColumn("artifacts_complete", ormschema.Boolean()),
+		requiredColumn("created_at", ormschema.BigInt()),
+		requiredColumn("value_json", ormschema.Binary()),
+	).PrimaryKey("id").Unique("workspace_id", "run_id", "release_id")
+}
+
+func releaseAttemptsTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
+	return ormschema.NewTableWithRequiredColumns(renderer, TableReleaseAttempts, physicalID()).IfNotExists().Columns(
+		requiredColumn("workspace_id", ormschema.TextKey(191)),
+		requiredColumn("run_id", ormschema.TextKey(191)),
+		requiredColumn("release_id", ormschema.TextKey(191)),
+		requiredColumn("attempt_id", ormschema.TextKey(191)),
+		requiredColumn("outcome", ormschema.TextKey(64)),
+		requiredColumn("started_at", ormschema.BigInt()),
+		ormschema.Column("resolved_at", ormschema.BigInt()),
+	).PrimaryKey("id").Unique("workspace_id", "run_id", "release_id", "attempt_id")
 }
 
 func requiredColumn(name string, kind ormschema.ColumnType) ormschema.ColumnDefinition {

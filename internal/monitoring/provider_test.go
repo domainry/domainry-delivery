@@ -1,0 +1,84 @@
+package monitoring
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/domainry/domainry-delivery/internal/monitoringmodel"
+	monitoringcontract "github.com/domainry/domainry-monitoring-sdk/contract"
+)
+
+type persistenceStub struct {
+	snapshot monitoringmodel.PersistenceSnapshot
+}
+
+func (stub persistenceStub) DeliveryMonitoringSnapshot(context.Context, time.Time) (monitoringmodel.PersistenceSnapshot, error) {
+	return stub.snapshot, nil
+}
+
+func TestProviderExposesBoundedDeliveryFacts(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	provider, err := NewProvider(persistenceStub{snapshot: monitoringmodel.PersistenceSnapshot{
+		FeatureAttachmentHighWater: 8, AcceptanceAttachmentHighWater: 20,
+		FeatureBacklog: 4, FeatureArrivals: 3, FeatureStarts: 1, OldestFeatureQueuedAt: now.Add(-20 * time.Minute),
+		ReconciliationBacklog: 1, OldestReconciliationAt: now.Add(-time.Hour),
+		ReleaseTotal: 4, ReleaseArtifactInvalid: 1, DeploymentTotal: 10, DeploymentGood: 9, DeploymentBad: 1,
+	}}, "module")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.now = func() time.Time { return now }
+	observation, err := provider.Observe(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := observation.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if observation.Status != monitoringcontract.OwnerStatusDegraded || observation.Descriptor.Owner != "delivery" || observation.Descriptor.Topology != "module" {
+		t.Fatalf("unexpected Delivery owner observation: %#v", observation)
+	}
+	if got := capacityByKey(observation, capacityFeatureAttachments); got == nil || got.Current == nil || *got.Current != 8 || got.ConfiguredLimit == nil || *got.ConfiguredLimit != 10 || got.State != monitoringcontract.CapacityStateWarning {
+		t.Fatalf("feature attachment capacity is not explicit: %#v", got)
+	}
+	if got := queueByKey(observation, queueFeatureBacklog); got == nil || got.Depth == nil || *got.Depth != 4 || got.ArrivalRate == nil || got.CompletionRate == nil || got.State != monitoringcontract.QueueStateGrowing {
+		t.Fatalf("feature backlog is not actionable: %#v", got)
+	}
+	if got := queueByKey(observation, queueReleaseReconciliation); got == nil || got.Depth == nil || *got.Depth != 1 || got.State != monitoringcontract.QueueStateNotConverging {
+		t.Fatalf("reconciliation backlog is not actionable: %#v", got)
+	}
+	if got := observation.Dependencies[0]; got.State != monitoringcontract.DependencyDegraded || got.ErrorRatio == nil || *got.ErrorRatio != .25 {
+		t.Fatalf("release artifact integrity is not visible: %#v", got)
+	}
+	if got := observation.SLOInputs[0]; got.Total == nil || *got.Total != 10 || got.Bad == nil || *got.Bad != 1 {
+		t.Fatalf("deployment completion SLO is incomplete: %#v", got)
+	}
+}
+
+func TestProviderRejectsMissingSourceAndInvalidTopology(t *testing.T) {
+	if _, err := NewProvider(nil, "module"); err == nil {
+		t.Fatal("nil persistence source accepted")
+	}
+	if _, err := NewProvider(persistenceStub{}, "remote"); err == nil {
+		t.Fatal("invalid topology accepted")
+	}
+}
+
+func capacityByKey(observation monitoringcontract.OwnerObservation, key string) *monitoringcontract.CapacityObservation {
+	for index := range observation.Capacities {
+		if observation.Capacities[index].Key == key {
+			return &observation.Capacities[index]
+		}
+	}
+	return nil
+}
+
+func queueByKey(observation monitoringcontract.OwnerObservation, key string) *monitoringcontract.QueueObservation {
+	for index := range observation.Queues {
+		if observation.Queues[index].Key == key {
+			return &observation.Queues[index]
+		}
+	}
+	return nil
+}

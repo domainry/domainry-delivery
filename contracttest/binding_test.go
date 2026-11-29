@@ -15,6 +15,7 @@ import (
 	deliverysdk "github.com/domainry/domainry-delivery-sdk"
 	"github.com/domainry/domainry-delivery-sdk/modulehost"
 	deliveryremote "github.com/domainry/domainry-delivery-sdk/remote"
+	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 	ormdialect "github.com/domainry/domainry-orm/dialect"
 	ormmigration "github.com/domainry/domainry-orm/migration"
 	"github.com/domainry/domainry-orm/sqlhost"
@@ -74,6 +75,12 @@ func TestModuleAndSaaSBindingsShareOneContract(t *testing.T) {
 	moduleBinding, err := deliverymodule.NewFactory().OpenModule(t.Context(), deliverysdk.ApplicationRef{RuntimeID: "delivery-contract-test"}, host)
 	if err != nil {
 		t.Fatal(err)
+	}
+	monitoringBinding, ok := moduleBinding.(interface {
+		MonitoringProvider() monitoringmodulehost.Provider
+	})
+	if !ok || monitoringBinding.MonitoringProvider() == nil || monitoringBinding.MonitoringProvider().Descriptor().Owner != "delivery" {
+		t.Fatal("Delivery module did not expose its source-owned monitoring provider")
 	}
 
 	saasStore, err := sqlite.Open(filepath.Join(t.TempDir(), "saas.db"))
