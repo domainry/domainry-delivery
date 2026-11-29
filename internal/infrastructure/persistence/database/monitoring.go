@@ -83,7 +83,7 @@ func (store *Store) releaseMonitoringSnapshot(ctx context.Context) (releaseMonit
 	reconciliation := ormquery.Equal("status", deliveryrun.ReleaseNeedsReconciliation)
 	statement, arguments, err := ormquery.NewSelectBuilder(store.renderer, TableReleases).Projections(
 		ormquery.Project(ormquery.CountAll()), ormquery.Project(conditionalCount(ormquery.Equal("artifacts_complete", false))),
-		ormquery.Project(conditionalCount(reconciliation)), ormquery.Project(ormquery.Min(ormquery.CaseWhen(reconciliation, ormquery.Column("created_at")))),
+		ormquery.Project(conditionalCount(reconciliation)), ormquery.Project(ormquery.Min(ormquery.CaseWhen(reconciliation, ormquery.Column("status_at")))),
 	).Build()
 	if err != nil {
 		return releaseMonitoring{}, err

@@ -65,6 +65,25 @@ func TestProviderRejectsMissingSourceAndInvalidTopology(t *testing.T) {
 	}
 }
 
+func TestFeatureBacklogWithoutRecentArrivalsIsNotAWorkerFailure(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	provider, err := NewProvider(persistenceStub{snapshot: monitoringmodel.PersistenceSnapshot{
+		FeatureBacklog: 1, OldestFeatureQueuedAt: now.Add(-24 * time.Hour),
+	}}, "module")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.now = func() time.Time { return now }
+	observation, err := provider.Observe(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue := queueByKey(observation, queueFeatureBacklog)
+	if queue == nil || queue.State != monitoringcontract.QueueStateStable || observation.Status != monitoringcontract.OwnerStatusHealthy {
+		t.Fatalf("manual Delivery backlog was misclassified as a broken worker: queue=%#v status=%s", queue, observation.Status)
+	}
+}
+
 func capacityByKey(observation monitoringcontract.OwnerObservation, key string) *monitoringcontract.CapacityObservation {
 	for index := range observation.Capacities {
 		if observation.Capacities[index].Key == key {

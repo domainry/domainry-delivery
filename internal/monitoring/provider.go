@@ -97,8 +97,6 @@ func featureQueue(snapshot monitoringmodel.PersistenceSnapshot, observedAt time.
 	completionRate := float64(snapshot.FeatureStarts) / windowSeconds
 	state := monitoringcontract.QueueStateStable
 	switch {
-	case snapshot.FeatureBacklog > 0 && completionRate == 0:
-		state = monitoringcontract.QueueStateNotConverging
 	case snapshot.FeatureBacklog > 0 && arrivalRate > completionRate:
 		state = monitoringcontract.QueueStateGrowing
 	case snapshot.FeatureBacklog > 0 && completionRate > arrivalRate:

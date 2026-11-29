@@ -180,7 +180,7 @@ func schemaStatements(driver string, renderer baseSQLRenderer) ([]string, error)
 		{name: "products_updated", table: TableProducts, columns: []string{"workspace_id", "updated_at", "product_id"}},
 		{name: "features_queue", table: TableFeatures, columns: []string{"workspace_id", "product_id", "status", "delivery_sequence"}},
 		{name: "runs_product_stage", table: TableRuns, columns: []string{"workspace_id", "product_id", "stage", "updated_at"}},
-		{name: "releases_monitoring", table: TableReleases, columns: []string{"status", "created_at"}},
+		{name: "releases_monitoring", table: TableReleases, columns: []string{"status", "status_at"}},
 		{name: "release_attempts_monitoring", table: TableReleaseAttempts, columns: []string{"resolved_at", "outcome"}},
 	} {
 		builder := profile.ApplyCreateIndex(ormschema.NewIndex(named, index.name, index.table).Columns(index.columns...))
@@ -300,6 +300,7 @@ func releasesTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
 		requiredColumn("status", ormschema.TextKey(64)),
 		requiredColumn("artifacts_complete", ormschema.Boolean()),
 		requiredColumn("created_at", ormschema.BigInt()),
+		requiredColumn("status_at", ormschema.BigInt()),
 		requiredColumn("value_json", ormschema.Binary()),
 	).PrimaryKey("id").Unique("workspace_id", "run_id", "release_id")
 }

@@ -213,13 +213,14 @@ func (store *Store) persistReleases(ctx context.Context, transaction sqlhost.DBT
 			return storageError(err)
 		}
 		insert := ormquery.NewWorkspaceInsertBuilder(store.renderer, TableReleases, run.WorkspaceID).
-			Columns("run_id", "release_id", "ordinal", "status", "artifacts_complete", "created_at", "value_json").
-			Values(run.ID, release.ID, ordinal, release.Status, releaseArtifactsComplete(release), release.CreatedAt.UnixMilli(), raw)
+			Columns("run_id", "release_id", "ordinal", "status", "artifacts_complete", "created_at", "status_at", "value_json").
+			Values(run.ID, release.ID, ordinal, release.Status, releaseArtifactsComplete(release), release.CreatedAt.UnixMilli(), releaseStatusAt(release).UnixMilli(), raw)
 		insert, err = store.profile.ApplyUpsert(insert, []string{"workspace_id", "run_id", "release_id"},
 			ormquery.AssignExpression("ordinal", ormquery.InsertedValue("ordinal")),
 			ormquery.AssignExpression("status", ormquery.InsertedValue("status")),
 			ormquery.AssignExpression("artifacts_complete", ormquery.InsertedValue("artifacts_complete")),
 			ormquery.AssignExpression("created_at", ormquery.InsertedValue("created_at")),
+			ormquery.AssignExpression("status_at", ormquery.InsertedValue("status_at")),
 			ormquery.AssignExpression("value_json", ormquery.InsertedValue("value_json")),
 		)
 		if err != nil {
@@ -274,6 +275,22 @@ func releaseArtifactsComplete(release deliveryrun.Release) bool {
 	modelHash := strings.TrimSpace(release.ModelSHA256)
 	decoded, err := hex.DecodeString(modelHash)
 	return err == nil && len(decoded) == 32
+}
+
+func releaseStatusAt(release deliveryrun.Release) time.Time {
+	if len(release.DeploymentAttempts) > 0 {
+		attempt := release.DeploymentAttempts[len(release.DeploymentAttempts)-1]
+		if attempt.ResolvedAt != nil {
+			return attempt.ResolvedAt.UTC()
+		}
+		if !attempt.StartedAt.IsZero() {
+			return attempt.StartedAt.UTC()
+		}
+	}
+	if release.ApprovedAt != nil {
+		return release.ApprovedAt.UTC()
+	}
+	return release.CreatedAt.UTC()
 }
 
 type componentAt func(int) (string, any)
