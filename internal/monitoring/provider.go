@@ -27,6 +27,10 @@ type PersistenceSource interface {
 	DeliveryMonitoringSnapshot(context.Context, time.Time) (monitoringmodel.PersistenceSnapshot, error)
 }
 
+type TraceDetailSource interface {
+	DeliveryTraceDetail(context.Context, monitoringcontract.TraceDetailRequest, monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error)
+}
+
 type Provider struct {
 	source     PersistenceSource
 	descriptor monitoringcontract.OwnerDescriptor
@@ -50,6 +54,27 @@ func NewProvider(source PersistenceSource, topology string) (*Provider, error) {
 }
 
 func (provider *Provider) Descriptor() monitoringcontract.OwnerDescriptor { return provider.descriptor }
+
+func (provider *Provider) ResolveTraceDetail(ctx context.Context, request monitoringcontract.TraceDetailRequest, principal monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
+	if err := request.Validate(); err != nil || request.Owner != ownerDelivery {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorInvalid, err)
+	}
+	if err := principal.Validate(); err != nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorDenied, err)
+	}
+	source, ok := provider.source.(TraceDetailSource)
+	if !ok || source == nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, nil)
+	}
+	detail, err := source.DeliveryTraceDetail(ctx, request, principal)
+	if err != nil {
+		return monitoringcontract.TraceDetail{}, err
+	}
+	if err := detail.ValidateFor(request); err != nil {
+		return monitoringcontract.TraceDetail{}, monitoringcontract.NewTraceDetailError(monitoringcontract.TraceDetailErrorUnavailable, err)
+	}
+	return detail, nil
+}
 
 func (provider *Provider) Observe(ctx context.Context) (monitoringcontract.OwnerObservation, error) {
 	observedAt := provider.now().UTC()
@@ -187,3 +212,4 @@ func deliveryStatus(observation monitoringcontract.OwnerObservation) monitoringc
 }
 
 var _ monitoringmodulehost.Provider = (*Provider)(nil)
+var _ monitoringmodulehost.TraceDetailResolver = (*Provider)(nil)

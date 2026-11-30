@@ -15,7 +15,7 @@ require (
 	github.com/domainry/domainry-foundation v0.2.33
 	github.com/domainry/domainry-identity-bridge v0.1.31
 	github.com/domainry/domainry-identity-sdk v0.1.46
-	github.com/domainry/domainry-monitoring-sdk v0.2.2
+	github.com/domainry/domainry-monitoring-sdk v0.2.3
 	github.com/domainry/domainry-orm v0.1.35
 	github.com/gabriel-vasile/mimetype v1.4.15
 )

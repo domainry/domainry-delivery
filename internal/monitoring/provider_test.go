@@ -2,6 +2,10 @@ package monitoring
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +19,22 @@ type persistenceStub struct {
 
 func (stub persistenceStub) DeliveryMonitoringSnapshot(context.Context, time.Time) (monitoringmodel.PersistenceSnapshot, error) {
 	return stub.snapshot, nil
+}
+
+type tracePersistenceStub struct{ persistenceStub }
+
+func (tracePersistenceStub) DeliveryTraceDetail(_ context.Context, request monitoringcontract.TraceDetailRequest, _ monitoringcontract.TraceDetailPrincipal) (monitoringcontract.TraceDetail, error) {
+	payload := json.RawMessage(`{"status":"succeeded"}`)
+	digest := sha256.Sum256(payload)
+	return monitoringcontract.TraceDetail{
+		ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: request.Owner,
+		OwnerExecutionID: request.OwnerExecutionID, ContentReference: request.ContentReference, SpanKind: request.SpanKind,
+		Title: "Delivery command", Redacted: true, RetrievedAt: time.Now().UTC(),
+		Sections: []monitoringcontract.TraceDetailSection{{
+			Key: "state", Label: "State", MediaType: monitoringcontract.TraceDetailMediaTypeJSON, Content: payload,
+			PayloadSHA256: hex.EncodeToString(digest[:]), OriginalBytes: int64(len(payload)),
+		}},
+	}, nil
 }
 
 func TestProviderExposesBoundedDeliveryFacts(t *testing.T) {
@@ -62,6 +82,24 @@ func TestProviderRejectsMissingSourceAndInvalidTopology(t *testing.T) {
 	}
 	if _, err := NewProvider(persistenceStub{}, "remote"); err == nil {
 		t.Fatal("invalid topology accepted")
+	}
+}
+
+func TestProviderRoutesValidatedDeliveryTraceDetail(t *testing.T) {
+	provider, err := NewProvider(tracePersistenceStub{}, "module")
+	if err != nil {
+		t.Fatal(err)
+	}
+	executionID := "op_" + strings.Repeat("a", 32)
+	request := monitoringcontract.TraceDetailRequest{
+		ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: ownerDelivery,
+		OwnerExecutionID: executionID, ContentReference: monitoringmodel.DeliveryCommandContentReference(executionID),
+		SpanKind: monitoringmodel.DeliveryCommandSpanKind, OperationKey: monitoringmodel.DeliveryCommandExecuteOperation,
+	}
+	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
+	detail, err := provider.ResolveTraceDetail(t.Context(), request, principal)
+	if err != nil || detail.ValidateFor(request) != nil {
+		t.Fatalf("detail=%+v err=%v", detail, err)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/domainry/domainry-delivery/internal/application"
+	"github.com/domainry/domainry-delivery/internal/monitoringmodel"
 	"github.com/domainry/domainry-delivery/internal/utcjson"
 )
 
@@ -30,8 +31,13 @@ func executeCommand[T any](
 	target commandTarget,
 	mutation application.Mutation,
 	commit func(*sql.Tx) (T, error),
-) (T, error) {
+) (result T, resultErr error) {
 	var zero T
+	identity := operationID(target.workspaceID, target.resourceType, target.resourceID, target.operationKind, mutation.ClientID)
+	ctx, span := monitoringmodel.StartDeliveryCommandSpan(ctx, identity)
+	outcome := "error"
+	defer func() { monitoringmodel.FinishDeliveryCommandSpan(span, outcome, resultErr) }()
+
 	transaction, err := store.db.BeginTx(ctx, &sql.TxOptions{})
 	if err != nil {
 		return zero, storageError(err)
@@ -45,6 +51,7 @@ func executeCommand[T any](
 		target.resourceType,
 		target.resourceID,
 		target.operationKind,
+		identity,
 		mutation,
 	)
 	if err != nil {
@@ -58,10 +65,11 @@ func executeCommand[T any](
 		if err := transaction.Commit(); err != nil {
 			return zero, storageError(err)
 		}
+		outcome = "replayed"
 		return saved, nil
 	}
 
-	result, err := commit(transaction)
+	result, err = commit(transaction)
 	if err != nil {
 		return zero, err
 	}
@@ -75,5 +83,6 @@ func executeCommand[T any](
 	if err := transaction.Commit(); err != nil {
 		return zero, storageError(err)
 	}
+	outcome = "committed"
 	return result, nil
 }

@@ -16,10 +16,9 @@ import (
 
 const operationOwner = "delivery"
 
-func (store *Store) claimOperation(ctx context.Context, transaction sqlhost.DBTX, workspaceID, resourceType, resourceID, kind string, mutation application.Mutation) (sharedoperation.Receipt, bool, error) {
+func (store *Store) claimOperation(ctx context.Context, transaction sqlhost.DBTX, workspaceID, resourceType, resourceID, kind, identity string, mutation application.Mutation) (sharedoperation.Receipt, bool, error) {
 	operationContext := sharedoperation.WithExecutor(ctx, transaction)
 	scope := sharedoperation.Scope{WorkspaceID: workspaceID, ResourceType: resourceType, ResourceID: resourceID}
-	identity := operationID(workspaceID, resourceType, resourceID, kind, mutation.ClientID)
 	receipt, claimed, err := store.operations.Claim(operationContext, sharedoperation.Command{
 		OperationID: identity, Scope: scope, Owner: operationOwner, Kind: kind, ActionKey: mutation.CommandType,
 		IdempotencyKey: mutation.ClientID, RequestFingerprint: mutation.Fingerprint, RequestedBy: mutation.ActorID,
