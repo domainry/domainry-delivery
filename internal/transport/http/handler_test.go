@@ -17,7 +17,26 @@ import (
 	"github.com/domainry/domainry-delivery/internal/testfixture"
 	httpapi "github.com/domainry/domainry-delivery/internal/transport/http"
 	"github.com/domainry/domainry-foundation/httpresponse"
+	"github.com/domainry/domainry-foundation/telemetry"
 )
+
+func TestHandlerRecordsMatchedRouteForOuterProcessTelemetry(t *testing.T) {
+	var observed telemetry.HTTPServerObservation
+	handler := telemetry.HTTPServerMiddleware(telemetry.HTTPServerConfig{
+		ListenerGroup: "public",
+		Observe: func(value telemetry.HTTPServerObservation) {
+			observed = value
+		},
+	}, httpapi.New(nil, "delivery-test"))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/delivery/descriptor", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("descriptor status=%d body=%s", response.Code, response.Body.String())
+	}
+	if observed.Route != "/api/v1/delivery/descriptor" {
+		t.Fatalf("observed route=%q", observed.Route)
+	}
+}
 
 func TestExistingSourceProductCreateReadAndAgentContext(t *testing.T) {
 	store, err := sqlite.Open(filepath.Join(t.TempDir(), "delivery.db"))

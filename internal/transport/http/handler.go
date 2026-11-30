@@ -16,6 +16,7 @@ import (
 	"github.com/domainry/domainry-delivery/internal/utcjson"
 	"github.com/domainry/domainry-foundation/apperror"
 	"github.com/domainry/domainry-foundation/httpresponse"
+	"github.com/domainry/domainry-foundation/telemetry"
 )
 
 type Handler struct {
@@ -26,29 +27,32 @@ type Handler struct {
 func New(service *application.Service, runtimeID string) http.Handler {
 	handler := &Handler{service: service, runtimeID: runtimeID}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", handler.health)
-	mux.HandleFunc("GET /api/v1/delivery/descriptor", handler.descriptor)
-	mux.HandleFunc("GET /api/v1/workspaces/{workspaceID}/session", handler.session)
-	mux.HandleFunc("GET /api/v1/workspaces/{workspaceID}/products", handler.listProducts)
-	mux.HandleFunc("GET /api/v1/workspaces/{workspaceID}/archived-products", handler.listArchivedProducts)
-	mux.HandleFunc("GET /api/v1/workspaces/{workspaceID}/products/{productID}", handler.getProduct)
-	mux.HandleFunc("GET /api/v1/workspaces/{workspaceID}/products/{productID}/agent-context", handler.getProductAgentContext)
-	mux.HandleFunc("POST /api/v1/workspaces/{workspaceID}/products/{productID}/commands", handler.dispatchProduct)
-	mux.HandleFunc("POST /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/messages", handler.appendFeatureMessage)
-	mux.HandleFunc("GET /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/messages", handler.listFeatureMessages)
-	mux.HandleFunc("POST /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/attachments", handler.uploadFeatureAttachment)
-	mux.HandleFunc("GET /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/attachments", handler.listFeatureAttachments)
-	mux.HandleFunc("GET /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/attachments/{attachmentID}", handler.downloadFeatureAttachment)
-	mux.HandleFunc("DELETE /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/attachments/{attachmentID}", handler.removeFeatureAttachment)
-	mux.HandleFunc("POST /api/v1/workspaces/{workspaceID}/products/{productID}/delivery-runs/{deliveryRunID}", handler.startDelivery)
-	mux.HandleFunc("GET /api/v1/workspaces/{workspaceID}/delivery-runs", handler.listDeliveryRuns)
-	mux.HandleFunc("GET /api/v1/workspaces/{workspaceID}/delivery-run-summaries", handler.listDeliveryRunSummaries)
-	mux.HandleFunc("GET /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}", handler.getDeliveryRun)
-	mux.HandleFunc("GET /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/agent-context", handler.getAgentContext)
-	mux.HandleFunc("POST /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/acceptance-attachments", handler.uploadAcceptanceAttachment)
-	mux.HandleFunc("GET /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/acceptance-attachments/{attachmentID}", handler.downloadAcceptanceAttachment)
-	mux.HandleFunc("DELETE /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/acceptance-attachments/{attachmentID}", handler.removeAcceptanceAttachment)
-	mux.HandleFunc("POST /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/commands", handler.dispatch)
+	route := func(pattern string, next http.HandlerFunc) {
+		mux.Handle(pattern, telemetry.HTTPRoute(pattern, next))
+	}
+	route("GET /healthz", handler.health)
+	route("GET /api/v1/delivery/descriptor", handler.descriptor)
+	route("GET /api/v1/workspaces/{workspaceID}/session", handler.session)
+	route("GET /api/v1/workspaces/{workspaceID}/products", handler.listProducts)
+	route("GET /api/v1/workspaces/{workspaceID}/archived-products", handler.listArchivedProducts)
+	route("GET /api/v1/workspaces/{workspaceID}/products/{productID}", handler.getProduct)
+	route("GET /api/v1/workspaces/{workspaceID}/products/{productID}/agent-context", handler.getProductAgentContext)
+	route("POST /api/v1/workspaces/{workspaceID}/products/{productID}/commands", handler.dispatchProduct)
+	route("POST /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/messages", handler.appendFeatureMessage)
+	route("GET /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/messages", handler.listFeatureMessages)
+	route("POST /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/attachments", handler.uploadFeatureAttachment)
+	route("GET /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/attachments", handler.listFeatureAttachments)
+	route("GET /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/attachments/{attachmentID}", handler.downloadFeatureAttachment)
+	route("DELETE /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/attachments/{attachmentID}", handler.removeFeatureAttachment)
+	route("POST /api/v1/workspaces/{workspaceID}/products/{productID}/delivery-runs/{deliveryRunID}", handler.startDelivery)
+	route("GET /api/v1/workspaces/{workspaceID}/delivery-runs", handler.listDeliveryRuns)
+	route("GET /api/v1/workspaces/{workspaceID}/delivery-run-summaries", handler.listDeliveryRunSummaries)
+	route("GET /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}", handler.getDeliveryRun)
+	route("GET /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/agent-context", handler.getAgentContext)
+	route("POST /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/acceptance-attachments", handler.uploadAcceptanceAttachment)
+	route("GET /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/acceptance-attachments/{attachmentID}", handler.downloadAcceptanceAttachment)
+	route("DELETE /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/acceptance-attachments/{attachmentID}", handler.removeAcceptanceAttachment)
+	route("POST /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/commands", handler.dispatch)
 	return handler.securityHeaders(mux)
 }
 
