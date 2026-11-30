@@ -44,14 +44,12 @@ github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc h1:U9qPSI2PIWSS1
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/domainry/domainry-delivery-sdk v0.1.37 h1:iIAVaa6DYOtUW5r28n/CvEj2sHIoEJys4VVYiOn/udY=
 github.com/domainry/domainry-delivery-sdk v0.1.37/go.mod h1:TC+vEY448r+FgL/ZMiF33Wm/qNlo6qa0LW1/fOzHOf8=
-github.com/domainry/domainry-foundation v0.2.33 h1:+/EJ5EmiwVhv90TisqGnVBrsg5cW27TpAzFjmCIpa0I=
-github.com/domainry/domainry-foundation v0.2.33/go.mod h1:gWwPHYvr28OkDqiLnQVCn18YyYd7zZUSVv0d/Q2VjG4=
+github.com/domainry/domainry-foundation v0.2.35 h1:6XUh/s7WFfoNxqzYXwIMkpMNCyv1eFmHs6/Tsl82F50=
+github.com/domainry/domainry-foundation v0.2.35/go.mod h1:gWwPHYvr28OkDqiLnQVCn18YyYd7zZUSVv0d/Q2VjG4=
 github.com/domainry/domainry-identity-bridge v0.1.31 h1:9S7HzgckjazMqcHySdu3+5Oghsxhj0JqyemjPJz6+M4=
 github.com/domainry/domainry-identity-bridge v0.1.31/go.mod h1:4CxngwSVXPx54Jhtjkmb7rMaoXPdPWa/2PFLlwClCTs=
 github.com/domainry/domainry-identity-sdk v0.1.46 h1:/aOqoobIq+jHUPxxLbB2sHIiGhde1xDlQfPC4dOhlyM=
 github.com/domainry/domainry-identity-sdk v0.1.46/go.mod h1:kijyPlL9snBfA42p63Ye1IbYL8H6r9UepJhFEFinuTQ=
-github.com/domainry/domainry-monitoring-sdk v0.2.2 h1:sR9pxCPzxvg5LF1uahOqJ9L7AvUqBvgIcvYBndpnqZE=
-github.com/domainry/domainry-monitoring-sdk v0.2.2/go.mod h1:3QUGVvzySu2DJ5Gs0/l5WvBCx6wZ9dBcEOJu1OeP0jk=
 github.com/domainry/domainry-monitoring-sdk v0.2.3 h1:aco6XGQm4K7LLCDBcL8IcTp+7k6KPkwotEtkRNgcR1U=
 github.com/domainry/domainry-monitoring-sdk v0.2.3/go.mod h1:3QUGVvzySu2DJ5Gs0/l5WvBCx6wZ9dBcEOJu1OeP0jk=
 github.com/domainry/domainry-orm v0.1.35 h1:hOsSN2JNnk3DhWSPoqub4tuevP7eO6NbLaB0g3+8RTk=
