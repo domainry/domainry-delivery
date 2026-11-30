@@ -82,6 +82,9 @@ func TestModuleAndSaaSBindingsShareOneContract(t *testing.T) {
 	if !ok || monitoringBinding.MonitoringProvider() == nil || monitoringBinding.MonitoringProvider().Descriptor().Owner != "delivery" {
 		t.Fatal("Delivery module did not expose its source-owned monitoring provider")
 	}
+	if _, ok := monitoringBinding.MonitoringProvider().(monitoringmodulehost.TraceDetailResolver); !ok {
+		t.Fatal("Delivery monitoring provider omitted its source-owned Trace detail resolver")
+	}
 
 	saasStore, err := sqlite.Open(filepath.Join(t.TempDir(), "saas.db"))
 	if err != nil {
