@@ -12,7 +12,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/config v1.33.6
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.113.4
 	github.com/domainry/domainry-delivery-sdk v0.1.37
-	github.com/domainry/domainry-foundation v0.2.35
+	github.com/domainry/domainry-foundation v0.2.37
 	github.com/domainry/domainry-identity-bridge v0.1.31
 	github.com/domainry/domainry-identity-sdk v0.1.46
 	github.com/domainry/domainry-monitoring-sdk v0.2.3
