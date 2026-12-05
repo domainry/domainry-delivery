@@ -19,7 +19,7 @@ type startDeliveryResult struct {
 
 func (store *Store) StartDelivery(
 	ctx context.Context,
-	workspaceID string,
+	tenantID string,
 	productID string,
 	deliveryRunID string,
 	mutation application.Mutation,
@@ -27,9 +27,9 @@ func (store *Store) StartDelivery(
 	create func(*productdomain.Product) (deliveryrun.DeliveryRun, error),
 ) (productdomain.Product, deliveryrun.DeliveryRun, error) {
 	result, err := executeCommand(ctx, store, commandTarget{
-		workspaceID: workspaceID, resourceType: "product", resourceID: productID, operationKind: "start_delivery",
+		tenantID: tenantID, resourceType: "product", resourceID: productID, operationKind: "start_delivery",
 	}, mutation, func(transaction *sql.Tx) (startDeliveryResult, error) {
-		product, err := loadProductState(ctx, transaction, store.renderer, workspaceID, productID)
+		product, err := loadProductState(ctx, transaction, store.renderer, tenantID, productID)
 		if err != nil {
 			return startDeliveryResult{}, err
 		}
@@ -38,7 +38,7 @@ func (store *Store) StartDelivery(
 			return startDeliveryResult{}, domain.Conflict(actualRevision)
 		}
 		var existingRunID string
-		statement, arguments, buildErr := ormquery.NewWorkspaceSelectBuilder(store.renderer, TableRuns, workspaceID).
+		statement, arguments, buildErr := ormquery.NewTenantSelectBuilder(store.renderer, TableRuns, tenantID).
 			Columns("run_id").
 			Where(ormquery.Equal("run_id", deliveryRunID)).
 			Build()
@@ -57,7 +57,7 @@ func (store *Store) StartDelivery(
 		if err != nil {
 			return startDeliveryResult{}, err
 		}
-		if run.ID != deliveryRunID || run.WorkspaceID != workspaceID || run.Product.ID != productID {
+		if run.ID != deliveryRunID || run.TenantID != tenantID || run.Product.ID != productID {
 			return startDeliveryResult{}, domain.Invalid("delivery_run_identity_invalid")
 		}
 		product.Revision = actualRevision + 1

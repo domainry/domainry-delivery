@@ -49,7 +49,7 @@ func LocalizeError(err *Error, locale string) *Error {
 	switch err.Code {
 	case "authentication_required":
 		kind = "authentication"
-	case "permission_denied", "identity_workspace_mismatch", "actor_unauthorized":
+	case "permission_denied", "identity_tenant_mismatch", "actor_unauthorized":
 		kind = "permission"
 	case "not_found":
 		kind = "not_found"

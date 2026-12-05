@@ -43,33 +43,33 @@ func OwnedTables() []string {
 func SchemaOwnership() []schemaownership.Table {
 	entity := func(name, idColumn, prefix, queryPath, deletion string) schemaownership.Table {
 		return schemaownership.Table{
-			Name: name, Owner: "delivery", Kind: schemaownership.KindEntity, WorkspaceScope: schemaownership.ScopeWorkspace,
+			Name: name, Owner: "delivery", Kind: schemaownership.KindEntity, TenantScope: schemaownership.ScopeTenant,
 			RetentionClass: schemaownership.RetentionProduct, PrimaryKey: []string{"id"}, EntityIDColumn: idColumn,
 			EntityIDPrefix: prefix, BusinessKey: []string{idColumn}, BoundedQueryPath: queryPath, DeletionPolicy: deletion,
 		}
 	}
 	dependent := func(name string, unique []string, queryPath, deletion string) schemaownership.Table {
 		return schemaownership.Table{
-			Name: name, Owner: "delivery", Kind: schemaownership.KindDependent, WorkspaceScope: schemaownership.ScopeWorkspace,
+			Name: name, Owner: "delivery", Kind: schemaownership.KindDependent, TenantScope: schemaownership.ScopeTenant,
 			RetentionClass: schemaownership.RetentionProduct, PrimaryKey: []string{"id"}, UniqueKey: unique,
 			BoundedQueryPath: queryPath, DeletionPolicy: deletion,
 		}
 	}
 	return []schemaownership.Table{
-		entity(TableProducts, "product_id", "prod", "workspace product identity or bounded workspace list", "workspace deletion removes products"),
-		dependent(TableProductRevisions, []string{"workspace_id", "product_id", "revision_number"}, "workspace product revision", "product deletion removes revision history"),
-		entity(TableFeatures, "feature_id", "feat", "workspace product feature identity", "product deletion removes features"),
-		dependent(TableFeatureRevisions, []string{"workspace_id", "product_id", "feature_id", "revision_number"}, "workspace feature revision", "feature deletion removes revision history"),
-		entity(TableRuns, "run_id", "delrun", "workspace run identity or bounded workspace list", "workspace deletion removes delivery runs"),
-		dependent(TableDeliveryUnits, []string{"workspace_id", "run_id", "unit_id"}, "workspace run components", "run deletion removes delivery units"),
-		dependent(TableTestCases, []string{"workspace_id", "run_id", "test_case_id"}, "workspace run components", "run deletion removes test cases"),
-		dependent(TableQualityRuns, []string{"workspace_id", "run_id", "quality_run_id"}, "workspace run components", "run deletion removes quality runs"),
-		dependent(TableReleaseChecks, []string{"workspace_id", "run_id", "check_id"}, "workspace run components", "run deletion removes release checks"),
-		dependent(TableReleases, []string{"workspace_id", "run_id", "release_id"}, "workspace run components", "run deletion removes release snapshots"),
-		dependent(TableReleaseAttempts, []string{"workspace_id", "run_id", "release_id", "attempt_id"}, "bounded monitoring aggregate by terminal time", "run deletion removes deployment attempts"),
-		dependent(TableActivity, []string{"workspace_id", "run_id", "event_id"}, "workspace run activity", "run deletion removes activity"),
-		entity(TableFeatureMessages, "message_id", "delmsg", "workspace product feature message cursor", "workspace deletion removes archived feature messages"),
-		entity(TableFeatureAttachments, "attachment_id", "delatt", "workspace product feature attachment identity", "workspace deletion removes attachment metadata and objects"),
+		entity(TableProducts, "product_id", "prod", "tenant product identity or bounded tenant list", "tenant deletion removes products"),
+		dependent(TableProductRevisions, []string{"tenant_id", "product_id", "revision_number"}, "tenant product revision", "product deletion removes revision history"),
+		entity(TableFeatures, "feature_id", "feat", "tenant product feature identity", "product deletion removes features"),
+		dependent(TableFeatureRevisions, []string{"tenant_id", "product_id", "feature_id", "revision_number"}, "tenant feature revision", "feature deletion removes revision history"),
+		entity(TableRuns, "run_id", "delrun", "tenant run identity or bounded tenant list", "tenant deletion removes delivery runs"),
+		dependent(TableDeliveryUnits, []string{"tenant_id", "run_id", "unit_id"}, "tenant run components", "run deletion removes delivery units"),
+		dependent(TableTestCases, []string{"tenant_id", "run_id", "test_case_id"}, "tenant run components", "run deletion removes test cases"),
+		dependent(TableQualityRuns, []string{"tenant_id", "run_id", "quality_run_id"}, "tenant run components", "run deletion removes quality runs"),
+		dependent(TableReleaseChecks, []string{"tenant_id", "run_id", "check_id"}, "tenant run components", "run deletion removes release checks"),
+		dependent(TableReleases, []string{"tenant_id", "run_id", "release_id"}, "tenant run components", "run deletion removes release snapshots"),
+		dependent(TableReleaseAttempts, []string{"tenant_id", "run_id", "release_id", "attempt_id"}, "bounded monitoring aggregate by terminal time", "run deletion removes deployment attempts"),
+		dependent(TableActivity, []string{"tenant_id", "run_id", "event_id"}, "tenant run activity", "run deletion removes activity"),
+		entity(TableFeatureMessages, "message_id", "delmsg", "tenant product feature message cursor", "tenant deletion removes archived feature messages"),
+		entity(TableFeatureAttachments, "attachment_id", "delatt", "tenant product feature attachment identity", "tenant deletion removes attachment metadata and objects"),
 	}
 }
 
@@ -95,7 +95,7 @@ func archiveSchemaStatements(driver string, renderer baseSQLRenderer) ([]string,
 		return nil, err
 	}
 	message, arguments, err := ormschema.NewTableWithRequiredColumns(named, TableFeatureMessages, physicalID()).IfNotExists().Columns(
-		requiredColumn("workspace_id", ormschema.TextKey(191)),
+		requiredColumn("tenant_id", ormschema.TextKey(191)),
 		requiredColumn("product_id", ormschema.TextKey(191)),
 		requiredColumn("feature_id", ormschema.TextKey(191)),
 		requiredColumn("message_id", ormschema.TextKey(191)),
@@ -107,12 +107,12 @@ func archiveSchemaStatements(driver string, renderer baseSQLRenderer) ([]string,
 		requiredColumn("created_by", ormschema.TextKey(191)),
 		requiredColumn("device_id", ormschema.TextKey(191)),
 		requiredColumn("created_at", ormschema.BigInt()),
-	).PrimaryKey("id").Unique("message_id").Unique("workspace_id", "product_id", "feature_id", "message_id").Build()
+	).PrimaryKey("id").Unique("message_id").Unique("tenant_id", "product_id", "feature_id", "message_id").Build()
 	if err != nil || len(arguments) != 0 {
 		return nil, fmt.Errorf("build Feature message table: %w", err)
 	}
 	attachment, attachmentArguments, err := ormschema.NewTableWithRequiredColumns(named, TableFeatureAttachments, physicalID()).IfNotExists().Columns(
-		requiredColumn("workspace_id", ormschema.TextKey(191)),
+		requiredColumn("tenant_id", ormschema.TextKey(191)),
 		requiredColumn("product_id", ormschema.TextKey(191)),
 		requiredColumn("feature_id", ormschema.TextKey(191)),
 		requiredColumn("attachment_id", ormschema.TextKey(191)),
@@ -128,7 +128,7 @@ func archiveSchemaStatements(driver string, renderer baseSQLRenderer) ([]string,
 		requiredColumn("created_by", ormschema.TextKey(191)),
 		requiredColumn("device_id", ormschema.TextKey(191)),
 		requiredColumn("created_at", ormschema.BigInt()),
-	).PrimaryKey("id").Unique("attachment_id").Unique("workspace_id", "product_id", "feature_id", "attachment_id").Build()
+	).PrimaryKey("id").Unique("attachment_id").Unique("tenant_id", "product_id", "feature_id", "attachment_id").Build()
 	if err != nil || len(attachmentArguments) != 0 {
 		return nil, fmt.Errorf("build Feature attachment table: %w", err)
 	}
@@ -177,9 +177,9 @@ func schemaStatements(driver string, renderer baseSQLRenderer) ([]string, error)
 		table   string
 		columns []string
 	}{
-		{name: "products_updated", table: TableProducts, columns: []string{"workspace_id", "updated_at", "product_id"}},
-		{name: "features_queue", table: TableFeatures, columns: []string{"workspace_id", "product_id", "status", "delivery_sequence"}},
-		{name: "runs_product_stage", table: TableRuns, columns: []string{"workspace_id", "product_id", "stage", "updated_at"}},
+		{name: "products_updated", table: TableProducts, columns: []string{"tenant_id", "updated_at", "product_id"}},
+		{name: "features_queue", table: TableFeatures, columns: []string{"tenant_id", "product_id", "status", "delivery_sequence"}},
+		{name: "runs_product_stage", table: TableRuns, columns: []string{"tenant_id", "product_id", "stage", "updated_at"}},
 		{name: "releases_monitoring", table: TableReleases, columns: []string{"status", "status_at"}},
 		{name: "release_attempts_monitoring", table: TableReleaseAttempts, columns: []string{"resolved_at", "outcome"}},
 	} {
@@ -198,7 +198,7 @@ func schemaStatements(driver string, renderer baseSQLRenderer) ([]string, error)
 
 func productsTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
 	return ormschema.NewTableWithRequiredColumns(renderer, TableProducts, physicalID()).IfNotExists().Columns(
-		requiredColumn("workspace_id", ormschema.TextKey(191)),
+		requiredColumn("tenant_id", ormschema.TextKey(191)),
 		requiredColumn("product_id", ormschema.TextKey(191)),
 		requiredColumn("name", ormschema.LongText()),
 		requiredColumn("code", ormschema.TextKey(191)),
@@ -213,22 +213,22 @@ func productsTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
 		ormschema.Column("active_code", ormschema.TextKey(191)),
 		requiredColumn("created_at", ormschema.BigInt()),
 		requiredColumn("updated_at", ormschema.BigInt()),
-	).PrimaryKey("id").Unique("product_id").Unique("workspace_id", "product_id").Unique("workspace_id", "active_code")
+	).PrimaryKey("id").Unique("product_id").Unique("tenant_id", "product_id").Unique("tenant_id", "active_code")
 }
 
 func productRevisionsTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
 	return ormschema.NewTableWithRequiredColumns(renderer, TableProductRevisions, physicalID()).IfNotExists().Columns(
-		requiredColumn("workspace_id", ormschema.TextKey(191)),
+		requiredColumn("tenant_id", ormschema.TextKey(191)),
 		requiredColumn("product_id", ormschema.TextKey(191)),
 		requiredColumn("revision_number", ormschema.BigInt()),
 		requiredColumn("revision_json", ormschema.Binary()),
 		requiredColumn("created_at", ormschema.BigInt()),
-	).PrimaryKey("id").Unique("workspace_id", "product_id", "revision_number")
+	).PrimaryKey("id").Unique("tenant_id", "product_id", "revision_number")
 }
 
 func featuresTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
 	return ormschema.NewTableWithRequiredColumns(renderer, TableFeatures, physicalID()).IfNotExists().Columns(
-		requiredColumn("workspace_id", ormschema.TextKey(191)),
+		requiredColumn("tenant_id", ormschema.TextKey(191)),
 		requiredColumn("product_id", ormschema.TextKey(191)),
 		requiredColumn("feature_id", ormschema.TextKey(191)),
 		requiredColumn("code", ormschema.TextKey(191)),
@@ -242,23 +242,23 @@ func featuresTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
 		ormschema.Column("draft_json", ormschema.Binary()),
 		requiredColumn("created_at", ormschema.BigInt()),
 		requiredColumn("updated_at", ormschema.BigInt()),
-	).PrimaryKey("id").Unique("feature_id").Unique("workspace_id", "product_id", "feature_id").Unique("workspace_id", "product_id", "code")
+	).PrimaryKey("id").Unique("feature_id").Unique("tenant_id", "product_id", "feature_id").Unique("tenant_id", "product_id", "code")
 }
 
 func featureRevisionsTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
 	return ormschema.NewTableWithRequiredColumns(renderer, TableFeatureRevisions, physicalID()).IfNotExists().Columns(
-		requiredColumn("workspace_id", ormschema.TextKey(191)),
+		requiredColumn("tenant_id", ormschema.TextKey(191)),
 		requiredColumn("product_id", ormschema.TextKey(191)),
 		requiredColumn("feature_id", ormschema.TextKey(191)),
 		requiredColumn("revision_number", ormschema.BigInt()),
 		requiredColumn("revision_json", ormschema.Binary()),
 		requiredColumn("created_at", ormschema.BigInt()),
-	).PrimaryKey("id").Unique("workspace_id", "product_id", "feature_id", "revision_number")
+	).PrimaryKey("id").Unique("tenant_id", "product_id", "feature_id", "revision_number")
 }
 
 func runsTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
 	return ormschema.NewTableWithRequiredColumns(renderer, TableRuns, physicalID()).IfNotExists().Columns(
-		requiredColumn("workspace_id", ormschema.TextKey(191)),
+		requiredColumn("tenant_id", ormschema.TextKey(191)),
 		requiredColumn("run_id", ormschema.TextKey(191)),
 		requiredColumn("product_id", ormschema.TextKey(191)),
 		requiredColumn("mode", ormschema.TextKey(191)),
@@ -278,22 +278,22 @@ func runsTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
 		ormschema.Column("acceptance_review_json", ormschema.Binary()),
 		requiredColumn("created_at", ormschema.BigInt()),
 		requiredColumn("updated_at", ormschema.BigInt()),
-	).PrimaryKey("id").Unique("run_id").Unique("workspace_id", "run_id")
+	).PrimaryKey("id").Unique("run_id").Unique("tenant_id", "run_id")
 }
 
 func componentTable(renderer ormschema.Renderer, table, idColumn string) *ormschema.TableBuilder {
 	return ormschema.NewTableWithRequiredColumns(renderer, table, physicalID()).IfNotExists().Columns(
-		requiredColumn("workspace_id", ormschema.TextKey(191)),
+		requiredColumn("tenant_id", ormschema.TextKey(191)),
 		requiredColumn("run_id", ormschema.TextKey(191)),
 		requiredColumn(idColumn, ormschema.TextKey(191)),
 		requiredColumn("ordinal", ormschema.BigInt()),
 		requiredColumn("value_json", ormschema.Binary()),
-	).PrimaryKey("id").Unique("workspace_id", "run_id", idColumn)
+	).PrimaryKey("id").Unique("tenant_id", "run_id", idColumn)
 }
 
 func releasesTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
 	return ormschema.NewTableWithRequiredColumns(renderer, TableReleases, physicalID()).IfNotExists().Columns(
-		requiredColumn("workspace_id", ormschema.TextKey(191)),
+		requiredColumn("tenant_id", ormschema.TextKey(191)),
 		requiredColumn("run_id", ormschema.TextKey(191)),
 		requiredColumn("release_id", ormschema.TextKey(191)),
 		requiredColumn("ordinal", ormschema.BigInt()),
@@ -302,19 +302,19 @@ func releasesTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
 		requiredColumn("created_at", ormschema.BigInt()),
 		requiredColumn("status_at", ormschema.BigInt()),
 		requiredColumn("value_json", ormschema.Binary()),
-	).PrimaryKey("id").Unique("workspace_id", "run_id", "release_id")
+	).PrimaryKey("id").Unique("tenant_id", "run_id", "release_id")
 }
 
 func releaseAttemptsTable(renderer ormschema.Renderer) *ormschema.TableBuilder {
 	return ormschema.NewTableWithRequiredColumns(renderer, TableReleaseAttempts, physicalID()).IfNotExists().Columns(
-		requiredColumn("workspace_id", ormschema.TextKey(191)),
+		requiredColumn("tenant_id", ormschema.TextKey(191)),
 		requiredColumn("run_id", ormschema.TextKey(191)),
 		requiredColumn("release_id", ormschema.TextKey(191)),
 		requiredColumn("attempt_id", ormschema.TextKey(191)),
 		requiredColumn("outcome", ormschema.TextKey(64)),
 		requiredColumn("started_at", ormschema.BigInt()),
 		ormschema.Column("resolved_at", ormschema.BigInt()),
-	).PrimaryKey("id").Unique("workspace_id", "run_id", "release_id", "attempt_id")
+	).PrimaryKey("id").Unique("tenant_id", "run_id", "release_id", "attempt_id")
 }
 
 func requiredColumn(name string, kind ormschema.ColumnType) ormschema.ColumnDefinition {

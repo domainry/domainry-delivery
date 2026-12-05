@@ -24,7 +24,7 @@ type Mutation struct {
 
 type commandScope struct {
 	Target              commanddomain.Target
-	WorkspaceID         string
+	TenantID            string
 	FingerprintIdentity []string
 }
 
@@ -54,7 +54,7 @@ func executeMutation[T any](
 		executionKind := definition.AllowedActors[0]
 		forcedKind = &executionKind
 	}
-	actor, err := authenticatedActor(ctx, scope.WorkspaceID, definition.Permission, forcedKind)
+	actor, err := authenticatedActor(ctx, scope.TenantID, definition.Permission, forcedKind)
 	if err != nil {
 		return zero, err
 	}

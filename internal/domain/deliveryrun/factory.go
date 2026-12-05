@@ -88,7 +88,7 @@ func NewDeliveryRun(product Product, featureID string, featureRevision uint64, s
 		})
 	}
 	return DeliveryRun{
-		ID: spec.ID, WorkspaceID: product.WorkspaceID, Mode: mode,
+		ID: spec.ID, TenantID: product.TenantID, Mode: mode,
 		SourceRevision: sourceRevision, SourceRef: sourceRef,
 		Product: ProductSnapshot{ID: product.ID, Name: product.Name, Code: product.Code, ProductRevision: featureRevisionValue.BaselineProductRevision},
 		Feature: featureSnapshot, Name: spec.Name, Code: spec.Code, Goal: spec.Goal, TargetDate: spec.TargetDate,

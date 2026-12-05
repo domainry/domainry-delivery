@@ -22,51 +22,51 @@ func NewService(ports Ports) *Service {
 	return &Service{ports: ports, now: func() time.Time { return time.Now().UTC() }}
 }
 
-func (service *Service) Session(ctx context.Context, workspaceID string) (domain.Session, error) {
-	return authenticatedSession(ctx, workspaceID)
+func (service *Service) Session(ctx context.Context, tenantID string) (domain.Session, error) {
+	return authenticatedSession(ctx, tenantID)
 }
 
-func (service *Service) Get(ctx context.Context, workspaceID, deliveryRunID string) (deliveryrun.DeliveryRun, error) {
-	if _, err := authenticatedActor(ctx, workspaceID, PermissionDeliveryRunRead, nil); err != nil {
+func (service *Service) Get(ctx context.Context, tenantID, deliveryRunID string) (deliveryrun.DeliveryRun, error) {
+	if _, err := authenticatedActor(ctx, tenantID, PermissionDeliveryRunRead, nil); err != nil {
 		return deliveryrun.DeliveryRun{}, err
 	}
-	return service.ports.Runs.Get(ctx, workspaceID, deliveryRunID)
+	return service.ports.Runs.Get(ctx, tenantID, deliveryRunID)
 }
 
-func (service *Service) ListDeliveryRuns(ctx context.Context, workspaceID, productID string) ([]deliveryrun.DeliveryRun, error) {
-	if _, err := authenticatedActor(ctx, workspaceID, PermissionDeliveryRunRead, nil); err != nil {
+func (service *Service) ListDeliveryRuns(ctx context.Context, tenantID, productID string) ([]deliveryrun.DeliveryRun, error) {
+	if _, err := authenticatedActor(ctx, tenantID, PermissionDeliveryRunRead, nil); err != nil {
 		return nil, err
 	}
-	return service.ports.Runs.ListDeliveryRuns(ctx, workspaceID, productID)
+	return service.ports.Runs.ListDeliveryRuns(ctx, tenantID, productID)
 }
 
-func (service *Service) ListDeliveryRunSummaries(ctx context.Context, workspaceID, productID string) ([]deliveryrun.Summary, error) {
-	if _, err := authenticatedActor(ctx, workspaceID, PermissionDeliveryRunRead, nil); err != nil {
+func (service *Service) ListDeliveryRunSummaries(ctx context.Context, tenantID, productID string) ([]deliveryrun.Summary, error) {
+	if _, err := authenticatedActor(ctx, tenantID, PermissionDeliveryRunRead, nil); err != nil {
 		return nil, err
 	}
-	return service.ports.Runs.ListDeliveryRunSummaries(ctx, workspaceID, productID)
+	return service.ports.Runs.ListDeliveryRunSummaries(ctx, tenantID, productID)
 }
 
-func (service *Service) AgentContext(ctx context.Context, workspaceID, deliveryRunID string) (deliveryrun.AgentContext, error) {
-	run, err := service.Get(ctx, workspaceID, deliveryRunID)
+func (service *Service) AgentContext(ctx context.Context, tenantID, deliveryRunID string) (deliveryrun.AgentContext, error) {
+	run, err := service.Get(ctx, tenantID, deliveryRunID)
 	if err != nil {
 		return deliveryrun.AgentContext{}, err
 	}
 	return deliveryrun.AgentContextFor(run), nil
 }
 
-func (service *Service) Dispatch(ctx context.Context, workspaceID, deliveryRunID string, command domain.Command) (deliveryrun.DeliveryRun, error) {
+func (service *Service) Dispatch(ctx context.Context, tenantID, deliveryRunID string, command domain.Command) (deliveryrun.DeliveryRun, error) {
 	return executeMutation(ctx, service, commandScope{
-		Target: commanddomain.TargetDeliveryRun, WorkspaceID: workspaceID,
-		FingerprintIdentity: []string{workspaceID, "delivery_run", deliveryRunID},
+		Target: commanddomain.TargetDeliveryRun, TenantID: tenantID,
+		FingerprintIdentity: []string{tenantID, "delivery_run", deliveryRunID},
 	}, command, nil, func(command domain.Command, mutation Mutation, now time.Time) (deliveryrun.DeliveryRun, error) {
 		if command.Type == commanddomain.AcceptanceBugReport {
-			if err := service.validateAcceptanceBugAttachment(ctx, workspaceID, deliveryRunID, command.Payload); err != nil {
+			if err := service.validateAcceptanceBugAttachment(ctx, tenantID, deliveryRunID, command.Payload); err != nil {
 				return deliveryrun.DeliveryRun{}, err
 			}
 		}
 		return service.ports.Runs.Transact(
-			ctx, workspaceID, deliveryRunID, mutation, command.ExpectedRevision,
+			ctx, tenantID, deliveryRunID, mutation, command.ExpectedRevision,
 			func(run *deliveryrun.DeliveryRun) error { return deliveryrun.Apply(run, command, now) },
 			func(productState *product.Product, run *deliveryrun.DeliveryRun) error {
 				if command.Type == commanddomain.ReleaseDeployResult {
@@ -83,7 +83,7 @@ func (service *Service) Dispatch(ctx context.Context, workspaceID, deliveryRunID
 	})
 }
 
-func (service *Service) validateAcceptanceBugAttachment(ctx context.Context, workspaceID, deliveryRunID string, payload json.RawMessage) error {
+func (service *Service) validateAcceptanceBugAttachment(ctx context.Context, tenantID, deliveryRunID string, payload json.RawMessage) error {
 	var input struct {
 		EvidenceRefs []string `json:"evidence_refs"`
 	}
@@ -94,11 +94,11 @@ func (service *Service) validateAcceptanceBugAttachment(ctx context.Context, wor
 	if !ok || attachmentID == "" {
 		return domain.Invalid("acceptance_bug_attachment_invalid")
 	}
-	run, err := service.ports.Runs.Get(ctx, workspaceID, deliveryRunID)
+	run, err := service.ports.Runs.Get(ctx, tenantID, deliveryRunID)
 	if err != nil {
 		return err
 	}
-	metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, workspaceID, run.Product.ID, acceptanceAttachmentScope(deliveryRunID), attachmentID)
+	metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, run.Product.ID, acceptanceAttachmentScope(deliveryRunID), attachmentID)
 	if err != nil {
 		return err
 	}
@@ -108,11 +108,11 @@ func (service *Service) validateAcceptanceBugAttachment(ctx context.Context, wor
 	return nil
 }
 
-func (service *Service) GetProduct(ctx context.Context, workspaceID, productID string) (product.Product, error) {
-	if _, err := authenticatedActor(ctx, workspaceID, PermissionProductRead, nil); err != nil {
+func (service *Service) GetProduct(ctx context.Context, tenantID, productID string) (product.Product, error) {
+	if _, err := authenticatedActor(ctx, tenantID, PermissionProductRead, nil); err != nil {
 		return product.Product{}, err
 	}
-	productState, err := service.ports.Products.GetProduct(ctx, workspaceID, productID)
+	productState, err := service.ports.Products.GetProduct(ctx, tenantID, productID)
 	if err != nil {
 		return product.Product{}, err
 	}
@@ -122,11 +122,11 @@ func (service *Service) GetProduct(ctx context.Context, workspaceID, productID s
 	return productState, nil
 }
 
-func (service *Service) ListProducts(ctx context.Context, workspaceID string) ([]product.Product, error) {
-	if _, err := authenticatedActor(ctx, workspaceID, PermissionProductRead, nil); err != nil {
+func (service *Service) ListProducts(ctx context.Context, tenantID string) ([]product.Product, error) {
+	if _, err := authenticatedActor(ctx, tenantID, PermissionProductRead, nil); err != nil {
 		return nil, err
 	}
-	products, err := service.ports.Products.ListProducts(ctx, workspaceID)
+	products, err := service.ports.Products.ListProducts(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -139,11 +139,11 @@ func (service *Service) ListProducts(ctx context.Context, workspaceID string) ([
 	return visible, nil
 }
 
-func (service *Service) ListArchivedProducts(ctx context.Context, workspaceID string) ([]product.Product, error) {
-	if _, err := authenticatedActor(ctx, workspaceID, PermissionProductRead, nil); err != nil {
+func (service *Service) ListArchivedProducts(ctx context.Context, tenantID string) ([]product.Product, error) {
+	if _, err := authenticatedActor(ctx, tenantID, PermissionProductRead, nil); err != nil {
 		return nil, err
 	}
-	products, err := service.ports.Products.ListProducts(ctx, workspaceID)
+	products, err := service.ports.Products.ListProducts(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -156,30 +156,30 @@ func (service *Service) ListArchivedProducts(ctx context.Context, workspaceID st
 	return archived, nil
 }
 
-func (service *Service) ProductAgentContext(ctx context.Context, workspaceID, productID string) (product.ProductAgentContext, error) {
-	productState, err := service.GetProduct(ctx, workspaceID, productID)
+func (service *Service) ProductAgentContext(ctx context.Context, tenantID, productID string) (product.ProductAgentContext, error) {
+	productState, err := service.GetProduct(ctx, tenantID, productID)
 	if err != nil {
 		return product.ProductAgentContext{}, err
 	}
 	return product.ProductAgentContextFor(productState), nil
 }
 
-func (service *Service) DispatchProduct(ctx context.Context, workspaceID, productID string, command domain.Command) (product.Product, error) {
+func (service *Service) DispatchProduct(ctx context.Context, tenantID, productID string, command domain.Command) (product.Product, error) {
 	return executeMutation(ctx, service, commandScope{
-		Target: commanddomain.TargetProduct, WorkspaceID: workspaceID,
-		FingerprintIdentity: []string{workspaceID, "product", productID},
+		Target: commanddomain.TargetProduct, TenantID: tenantID,
+		FingerprintIdentity: []string{tenantID, "product", productID},
 	}, command, func(command domain.Command) error {
-		return service.verifyFeatureSources(ctx, workspaceID, productID, command)
+		return service.verifyFeatureSources(ctx, tenantID, productID, command)
 	}, func(command domain.Command, mutation Mutation, now time.Time) (product.Product, error) {
 		if command.Type == commanddomain.ProductCreate {
-			return service.ports.Products.CreateProduct(ctx, workspaceID, productID, mutation, command.ExpectedRevision, func() (product.Product, error) {
-				return product.NewProduct(workspaceID, productID, command, now)
+			return service.ports.Products.CreateProduct(ctx, tenantID, productID, mutation, command.ExpectedRevision, func() (product.Product, error) {
+				return product.NewProduct(tenantID, productID, command, now)
 			})
 		}
 		if command.Type == commanddomain.FeatureDeliveryStart {
 			return product.Product{}, domain.Invalid("command_endpoint_invalid")
 		}
-		return service.ports.Products.TransactProduct(ctx, workspaceID, productID, mutation, command.ExpectedRevision, func(productState *product.Product) error {
+		return service.ports.Products.TransactProduct(ctx, tenantID, productID, mutation, command.ExpectedRevision, func(productState *product.Product) error {
 			return product.ApplyProduct(productState, command, now)
 		})
 	})
@@ -190,13 +190,13 @@ type deliveryStartResult struct {
 	Run     deliveryrun.DeliveryRun
 }
 
-func (service *Service) StartDelivery(ctx context.Context, workspaceID, productID, deliveryRunID string, command domain.Command) (product.Product, deliveryrun.DeliveryRun, error) {
+func (service *Service) StartDelivery(ctx context.Context, tenantID, productID, deliveryRunID string, command domain.Command) (product.Product, deliveryrun.DeliveryRun, error) {
 	result, err := executeMutation(ctx, service, commandScope{
-		Target: commanddomain.TargetProduct, WorkspaceID: workspaceID,
-		FingerprintIdentity: []string{workspaceID, "product", productID, "delivery_run", deliveryRunID},
+		Target: commanddomain.TargetProduct, TenantID: tenantID,
+		FingerprintIdentity: []string{tenantID, "product", productID, "delivery_run", deliveryRunID},
 	}, command, nil, func(command domain.Command, mutation Mutation, now time.Time) (deliveryStartResult, error) {
 		productState, run, err := service.ports.Lifecycle.StartDelivery(
-			ctx, workspaceID, productID, deliveryRunID, mutation, command.ExpectedRevision,
+			ctx, tenantID, productID, deliveryRunID, mutation, command.ExpectedRevision,
 			func(productState *product.Product) (deliveryrun.DeliveryRun, error) {
 				return lifecycle.StartDelivery(productState, deliveryRunID, command, now)
 			},

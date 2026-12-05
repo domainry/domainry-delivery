@@ -96,7 +96,7 @@ func TestProviderRoutesValidatedDeliveryTraceDetail(t *testing.T) {
 		OwnerExecutionID: executionID, ContentReference: monitoringmodel.DeliveryCommandContentReference(executionID),
 		SpanKind: monitoringmodel.DeliveryCommandSpanKind, OperationKey: monitoringmodel.DeliveryCommandExecuteOperation,
 	}
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: "workspace", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: "tenant", SubjectID: "operator", RequestID: strings.Repeat("1", 32)}
 	detail, err := provider.ResolveTraceDetail(t.Context(), request, principal)
 	if err != nil || detail.ValidateFor(request) != nil {
 		t.Fatalf("detail=%+v err=%v", detail, err)

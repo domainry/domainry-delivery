@@ -27,7 +27,7 @@ returns stable `conversation://` and `attachment://` source identities. The PM
 runtime reads the files as business input and attaches relevant source IDs to
 changed PRD records. Deck archives each PM reply and keeps an account-scoped
 local outbox for retrying failed message saves with the same `client_id`.
-Delivery verifies cited messages and attachments in the same Workspace,
+Delivery verifies cited messages and attachments in the same Tenant,
 Product and Feature before `feature.discovery.replace` commits. Feature
 confirmation copies the lineage into the immutable FeatureRevision.
 
@@ -70,4 +70,4 @@ Fixes require a new integrated Git revision, which invalidates the old evidence.
 - Runtime verification and deployment evidence require a trusted system
   principal with `delivery_deployment.record`.
 - Identity is resolved server-side; callers cannot declare actor kind,
-  permissions, Workspace, state or status.
+  permissions, Tenant, state or status.

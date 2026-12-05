@@ -14,10 +14,10 @@ import (
 	"github.com/domainry/domainry-orm/sqlhost"
 )
 
-func loadProductState(ctx context.Context, database sqlhost.DBTX, renderer sqlRenderer, workspaceID, productID string) (productdomain.Product, error) {
-	statement, arguments, err := ormquery.NewWorkspaceSelectBuilder(renderer, TableProducts, workspaceID).
+func loadProductState(ctx context.Context, database sqlhost.DBTX, renderer sqlRenderer, tenantID, productID string) (productdomain.Product, error) {
+	statement, arguments, err := ormquery.NewTenantSelectBuilder(renderer, TableProducts, tenantID).
 		Columns(
-			"product_id", "workspace_id", "name", "code", "goal", "industry", "engineering_json", "status", "revision",
+			"product_id", "tenant_id", "name", "code", "goal", "industry", "engineering_json", "status", "revision",
 			"current_definition_revision", "current_release_revision", "current_deployment_json", "created_at", "updated_at",
 		).
 		Where(ormquery.Equal("product_id", productID)).
@@ -30,7 +30,7 @@ func loadProductState(ctx context.Context, database sqlhost.DBTX, renderer sqlRe
 	var deploymentJSON []byte
 	var createdAt, updatedAt int64
 	err = database.QueryRowContext(ctx, statement, arguments...).Scan(
-		&product.ID, &product.WorkspaceID, &product.Name, &product.Code, &product.Goal, &product.Industry,
+		&product.ID, &product.TenantID, &product.Name, &product.Code, &product.Goal, &product.Industry,
 		&engineeringJSON, &product.Status, &product.Revision, &product.CurrentDefinitionRevision,
 		&product.CurrentReleaseRevision, &deploymentJSON, &createdAt, &updatedAt,
 	)
@@ -52,21 +52,21 @@ func loadProductState(ctx context.Context, database sqlhost.DBTX, renderer sqlRe
 	product.CreatedAt = time.UnixMilli(createdAt).UTC()
 	product.UpdatedAt = time.UnixMilli(updatedAt).UTC()
 	if product.Revisions, err = loadJSONRows[productdomain.ProductRevision](ctx, database,
-		ormquery.NewWorkspaceSelectBuilder(renderer, TableProductRevisions, workspaceID).
+		ormquery.NewTenantSelectBuilder(renderer, TableProductRevisions, tenantID).
 			Columns("revision_json").
 			Where(ormquery.Equal("product_id", productID)).
 			OrderBy(ormquery.Ascending("revision_number")),
 	); err != nil {
 		return productdomain.Product{}, err
 	}
-	if product.Features, err = loadFeatures(ctx, database, renderer, workspaceID, productID); err != nil {
+	if product.Features, err = loadFeatures(ctx, database, renderer, tenantID, productID); err != nil {
 		return productdomain.Product{}, err
 	}
 	return product, nil
 }
 
-func loadFeatures(ctx context.Context, database sqlhost.DBTX, renderer sqlRenderer, workspaceID, productID string) ([]productdomain.Feature, error) {
-	statement, arguments, err := ormquery.NewWorkspaceSelectBuilder(renderer, TableFeatures, workspaceID).
+func loadFeatures(ctx context.Context, database sqlhost.DBTX, renderer sqlRenderer, tenantID, productID string) ([]productdomain.Feature, error) {
+	statement, arguments, err := ormquery.NewTenantSelectBuilder(renderer, TableFeatures, tenantID).
 		Columns(
 			"feature_id", "code", "status", "current_revision", "confirmed_revision", "delivery_sequence",
 			"queued_at", "delivery_run_id", "installed_release_id", "draft_json", "created_at", "updated_at",
@@ -113,7 +113,7 @@ func loadFeatures(ctx context.Context, database sqlhost.DBTX, renderer sqlRender
 	}
 	for index := range features {
 		features[index].Revisions, err = loadJSONRows[productdomain.FeatureRevision](ctx, database,
-			ormquery.NewWorkspaceSelectBuilder(renderer, TableFeatureRevisions, workspaceID).
+			ormquery.NewTenantSelectBuilder(renderer, TableFeatureRevisions, tenantID).
 				Columns("revision_json").
 				Where(ormquery.And(
 					ormquery.Equal("product_id", productID),
@@ -137,7 +137,7 @@ func (store *Store) insertProductState(ctx context.Context, transaction sqlhost.
 	if err != nil {
 		return storageError(err)
 	}
-	statement, arguments, err := ormquery.NewWorkspaceInsertBuilder(store.renderer, TableProducts, product.WorkspaceID).
+	statement, arguments, err := ormquery.NewTenantInsertBuilder(store.renderer, TableProducts, product.TenantID).
 		Columns(
 			"product_id", "name", "code", "goal", "industry", "engineering_json", "status", "revision",
 			"current_definition_revision", "current_release_revision", "current_deployment_json", "active_code", "created_at", "updated_at",
@@ -166,7 +166,7 @@ func (store *Store) updateProductState(ctx context.Context, transaction sqlhost.
 	if err != nil {
 		return storageError(err)
 	}
-	statement, arguments, err := ormquery.NewWorkspaceUpdateBuilder(store.renderer, TableProducts, product.WorkspaceID).
+	statement, arguments, err := ormquery.NewTenantUpdateBuilder(store.renderer, TableProducts, product.TenantID).
 		Set("name", product.Name).
 		Set("code", product.Code).
 		Set("goal", product.Goal).
@@ -214,10 +214,10 @@ func (store *Store) persistProductRelations(ctx context.Context, transaction sql
 		if err != nil {
 			return storageError(err)
 		}
-		statement, arguments, err := ormquery.NewWorkspaceInsertBuilder(store.renderer, TableProductRevisions, product.WorkspaceID).
+		statement, arguments, err := ormquery.NewTenantInsertBuilder(store.renderer, TableProductRevisions, product.TenantID).
 			Columns("product_id", "revision_number", "revision_json", "created_at").
 			Values(product.ID, revision.Number, valueJSON, revision.CreatedAt.UnixMilli()).
-			OnConflictDoNothing("workspace_id", "product_id", "revision_number").
+			OnConflictDoNothing("tenant_id", "product_id", "revision_number").
 			Build()
 		if err != nil {
 			return storageError(err)
@@ -234,7 +234,7 @@ func (store *Store) persistProductRelations(ctx context.Context, transaction sql
 		}
 		featurePredicate = ormquery.And(featurePredicate, ormquery.NotIn("feature_id", featureIDs...))
 	}
-	statement, arguments, err := ormquery.NewWorkspaceDeleteBuilder(store.renderer, TableFeatures, product.WorkspaceID).
+	statement, arguments, err := ormquery.NewTenantDeleteBuilder(store.renderer, TableFeatures, product.TenantID).
 		Where(featurePredicate).
 		Build()
 	if err != nil {
@@ -256,7 +256,7 @@ func (store *Store) persistFeature(ctx context.Context, transaction sqlhost.DBTX
 	if err != nil {
 		return storageError(err)
 	}
-	insert := ormquery.NewWorkspaceInsertBuilder(store.renderer, TableFeatures, product.WorkspaceID).
+	insert := ormquery.NewTenantInsertBuilder(store.renderer, TableFeatures, product.TenantID).
 		Columns(
 			"product_id", "feature_id", "code", "status", "current_revision", "confirmed_revision", "delivery_sequence",
 			"queued_at", "delivery_run_id", "installed_release_id", "draft_json", "created_at", "updated_at",
@@ -266,7 +266,7 @@ func (store *Store) persistFeature(ctx context.Context, transaction sqlhost.DBTX
 			nullableTime(feature.QueuedAt), feature.DeliveryRunID, feature.InstalledReleaseID, draftJSON,
 			feature.CreatedAt.UnixMilli(), feature.UpdatedAt.UnixMilli(),
 		)
-	insert, err = store.profile.ApplyUpsert(insert, []string{"workspace_id", "product_id", "feature_id"},
+	insert, err = store.profile.ApplyUpsert(insert, []string{"tenant_id", "product_id", "feature_id"},
 		ormquery.AssignExpression("code", ormquery.InsertedValue("code")),
 		ormquery.AssignExpression("status", ormquery.InsertedValue("status")),
 		ormquery.AssignExpression("current_revision", ormquery.InsertedValue("current_revision")),
@@ -293,10 +293,10 @@ func (store *Store) persistFeature(ctx context.Context, transaction sqlhost.DBTX
 		if err != nil {
 			return storageError(err)
 		}
-		statement, arguments, err := ormquery.NewWorkspaceInsertBuilder(store.renderer, TableFeatureRevisions, product.WorkspaceID).
+		statement, arguments, err := ormquery.NewTenantInsertBuilder(store.renderer, TableFeatureRevisions, product.TenantID).
 			Columns("product_id", "feature_id", "revision_number", "revision_json", "created_at").
 			Values(product.ID, feature.ID, revision.Number, valueJSON, revision.CreatedAt.UnixMilli()).
-			OnConflictDoNothing("workspace_id", "product_id", "feature_id", "revision_number").
+			OnConflictDoNothing("tenant_id", "product_id", "feature_id", "revision_number").
 			Build()
 		if err != nil {
 			return storageError(err)

@@ -30,10 +30,10 @@ type MessagePage struct {
 	HasMore     bool
 }
 
-// ConversationID is stable for one Workspace/Product/Feature scope. It does
+// ConversationID is stable for one Tenant/Product/Feature scope. It does
 // not disclose tenant identifiers in cross-service source references.
-func ConversationID(workspaceID, productID, featureID string) string {
-	digest := sha256.Sum256([]byte(workspaceID + "\x00" + productID + "\x00" + featureID))
+func ConversationID(tenantID, productID, featureID string) string {
+	digest := sha256.Sum256([]byte(tenantID + "\x00" + productID + "\x00" + featureID))
 	return "conversation-" + hex.EncodeToString(digest[:16])
 }
 

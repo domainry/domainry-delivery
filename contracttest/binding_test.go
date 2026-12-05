@@ -29,7 +29,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const contractWorkspaceID = "workspace-contract"
+const contractTenantID = "tenant-contract"
 
 type databaseHost struct {
 	database   *sql.DB
@@ -118,7 +118,7 @@ func TestModuleAndSaaSBindingsShareOneContract(t *testing.T) {
 	}
 
 	moduleContext := deliverysdk.WithLocale(application.WithTrustedPrincipal(
-		context.Background(), contractWorkspaceID, delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
+		context.Background(), contractTenantID, delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
 		application.PermissionProductRead, application.PermissionProductWrite,
 	), "fr")
 	remoteContext := deliverysdk.WithLocale(deliverysdk.WithAccessToken(context.Background(), "owner-token"), "fr")
@@ -133,28 +133,28 @@ func TestModuleAndSaaSBindingsShareOneContract(t *testing.T) {
 
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			session, err := testCase.binding.Session(testCase.ctx, contractWorkspaceID)
+			session, err := testCase.binding.Session(testCase.ctx, contractTenantID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if session.WorkspaceID != contractWorkspaceID || session.Actor.ID != "owner" || session.Actor.Kind != deliverysdk.ActorHuman {
+			if session.TenantID != contractTenantID || session.Actor.ID != "owner" || session.Actor.Kind != deliverysdk.ActorHuman {
 				t.Fatalf("authenticated session differs: %#v", session)
 			}
-			created, err := testCase.binding.DispatchProduct(testCase.ctx, contractWorkspaceID, "product-contract", productCreateCommand())
+			created, err := testCase.binding.DispatchProduct(testCase.ctx, contractTenantID, "product-contract", productCreateCommand())
 			if err != nil {
 				t.Fatal(err)
 			}
 			if created.Product.Revision != 1 || created.Product.Revisions[0].CreatedBy != "owner" {
 				t.Fatalf("authenticated actor did not override caller claims: %#v", created.Product.Revisions[0])
 			}
-			listed, err := testCase.binding.ListProducts(testCase.ctx, contractWorkspaceID)
+			listed, err := testCase.binding.ListProducts(testCase.ctx, contractTenantID)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if len(listed) != 1 || listed[0].Product.ID != "product-contract" || !reflect.DeepEqual(listed[0].AvailableActions, created.AvailableActions) {
 				t.Fatalf("list projection differs from command projection: %#v", listed)
 			}
-			_, err = testCase.binding.DispatchProduct(testCase.ctx, contractWorkspaceID, "product-contract", deliverysdk.Command{
+			_, err = testCase.binding.DispatchProduct(testCase.ctx, contractTenantID, "product-contract", deliverysdk.Command{
 				ClientID: "unknown-command", ExpectedRevision: 1, Type: "product.unsupported", Payload: json.RawMessage(`{}`),
 			})
 			var deliveryError *deliverysdk.Error
@@ -162,20 +162,20 @@ func TestModuleAndSaaSBindingsShareOneContract(t *testing.T) {
 				t.Fatalf("error semantics differ: %#v", err)
 			}
 
-			opened, err := testCase.binding.DispatchProduct(testCase.ctx, contractWorkspaceID, "product-contract", featureOpenCommand())
+			opened, err := testCase.binding.DispatchProduct(testCase.ctx, contractTenantID, "product-contract", featureOpenCommand())
 			if err != nil {
 				t.Fatal(err)
 			}
 			if opened.Product.Revision != 2 || len(opened.Product.Features) != 1 || opened.Product.Features[0].ID != "feature-inquiry" {
 				t.Fatalf("Feature discovery differs: %#v", opened.Product.Features)
 			}
-			message, err := testCase.binding.AppendFeatureMessage(testCase.ctx, contractWorkspaceID, "product-contract", "feature-inquiry", deliverysdk.FeatureMessageAppend{
+			message, err := testCase.binding.AppendFeatureMessage(testCase.ctx, contractTenantID, "product-contract", "feature-inquiry", deliverysdk.FeatureMessageAppend{
 				ClientID: "message-1", DeviceID: "device-1", TurnID: "turn-1", Role: "user", Text: "The original request", AttachmentIDs: []string{},
 			})
 			if err != nil || message.CreatedAt <= 0 || message.DeviceID != "device-1" {
 				t.Fatalf("message archive differs: value=%#v error=%v", message, err)
 			}
-			page, err := testCase.binding.ListFeatureMessages(testCase.ctx, contractWorkspaceID, "product-contract", "feature-inquiry", "", 10)
+			page, err := testCase.binding.ListFeatureMessages(testCase.ctx, contractTenantID, "product-contract", "feature-inquiry", "", 10)
 			if err != nil || len(page.Data) != 1 || page.Data[0].SourceID != message.SourceID {
 				t.Fatalf("conversation page differs: value=%#v error=%v", page, err)
 			}
@@ -183,21 +183,21 @@ func TestModuleAndSaaSBindingsShareOneContract(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			attached, err := testCase.binding.UploadFeatureAttachment(testCase.ctx, contractWorkspaceID, "product-contract", "feature-inquiry", deliverysdk.FeatureAttachmentUpload{
+			attached, err := testCase.binding.UploadFeatureAttachment(testCase.ctx, contractTenantID, "product-contract", "feature-inquiry", deliverysdk.FeatureAttachmentUpload{
 				ClientID: "attachment-1", DeviceID: "device-1", Filename: "evidence.png", Data: content,
 			})
 			if err != nil || attached.Bytes != int64(len(content)) || attached.CreatedAt <= 0 {
 				t.Fatalf("attachment archive differs: value=%#v error=%v", attached, err)
 			}
-			attachments, err := testCase.binding.ListFeatureAttachments(testCase.ctx, contractWorkspaceID, "product-contract", "feature-inquiry")
+			attachments, err := testCase.binding.ListFeatureAttachments(testCase.ctx, contractTenantID, "product-contract", "feature-inquiry")
 			if err != nil || len(attachments) != 1 || attachments[0].ID != attached.ID {
 				t.Fatalf("attachment list differs: value=%#v error=%v", attachments, err)
 			}
-			downloaded, err := testCase.binding.DownloadFeatureAttachment(testCase.ctx, contractWorkspaceID, "product-contract", "feature-inquiry", attached.ID)
+			downloaded, err := testCase.binding.DownloadFeatureAttachment(testCase.ctx, contractTenantID, "product-contract", "feature-inquiry", attached.ID)
 			if err != nil || downloaded.Data != base64.StdEncoding.EncodeToString(content) {
 				t.Fatalf("attachment download differs: value=%#v error=%v", downloaded, err)
 			}
-			removed, err := testCase.binding.RemoveFeatureAttachment(testCase.ctx, contractWorkspaceID, "product-contract", "feature-inquiry", attached.ID, deliverysdk.FeatureAttachmentRemove{
+			removed, err := testCase.binding.RemoveFeatureAttachment(testCase.ctx, contractTenantID, "product-contract", "feature-inquiry", attached.ID, deliverysdk.FeatureAttachmentRemove{
 				ClientID: "remove-1", DeviceID: "device-1", ExpectedRevision: attached.Revision,
 			})
 			if err != nil || removed.Active || removed.RemoveDeviceID != "device-1" {
@@ -253,7 +253,7 @@ func contractAuthentication(next http.Handler) http.Handler {
 			return
 		}
 		ctx := application.WithTrustedPrincipal(
-			request.Context(), contractWorkspaceID, delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
+			request.Context(), contractTenantID, delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
 			application.PermissionProductRead, application.PermissionProductWrite,
 			application.PermissionDeliveryRunRead, application.PermissionDeliveryRunWrite,
 		)

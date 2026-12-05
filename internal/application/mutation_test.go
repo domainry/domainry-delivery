@@ -25,8 +25,8 @@ func TestLocalExecutionRoleIsDerivedFromTheCommandCatalog(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			ctx := WithTrustedPrincipal(context.Background(), "workspace-1", domain.Actor{ID: "verdent-user", Kind: domain.ActorHuman}, test.permission)
-			actor, err := executeMutation(ctx, service, commandScope{Target: test.target, WorkspaceID: "workspace-1", FingerprintIdentity: []string{"workspace-1", "test"}}, domain.Command{
+			ctx := WithTrustedPrincipal(context.Background(), "tenant-1", domain.Actor{ID: "verdent-user", Kind: domain.ActorHuman}, test.permission)
+			actor, err := executeMutation(ctx, service, commandScope{Target: test.target, TenantID: "tenant-1", FingerprintIdentity: []string{"tenant-1", "test"}}, domain.Command{
 				ClientID: "client-1", Type: test.command,
 			}, nil, func(command domain.Command, _ Mutation, _ time.Time) (domain.Actor, error) {
 				return command.Actor, nil

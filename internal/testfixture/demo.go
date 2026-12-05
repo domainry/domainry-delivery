@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	DemoWorkspaceID   = "workspace-demo"
+	DemoTenantID      = "tenant-demo"
 	DemoProductID     = "product-greenfit"
 	DemoDeliveryRunID = "run-18"
 )
@@ -27,7 +27,7 @@ func DemoProduct(now time.Time) delivery.Product {
 	}
 	definition := demoProductDefinition()
 	product := delivery.Product{
-		ID: DemoProductID, WorkspaceID: DemoWorkspaceID, Name: "GreenFit Location Operations", Code: "GREENFIT",
+		ID: DemoProductID, TenantID: DemoTenantID, Name: "GreenFit Location Operations", Code: "GREENFIT",
 		Goal: "Make booking, cancellation, capacity control, and exception approval executable and traceable.", Industry: "Fitness and wellness",
 		Engineering: delivery.ProductEngineering{
 			Mode: delivery.EngineeringInitialize, Status: delivery.EngineeringReady, PreparationCodeRevision: "workspace:demo-engineering", PreparationArtifactRef: "deck-artifact://sha256/demo-engineering",
@@ -222,7 +222,7 @@ func cloneStrings(values []string) []string {
 	return append([]string(nil), values...)
 }
 
-func InitialFeatureCommandPayload(workspaceID, productID string) map[string]any {
+func InitialFeatureCommandPayload(tenantID, productID string) map[string]any {
 	sourceID := "https://example.com/evidence/initial-journey"
 	return map[string]any{
 		"feature_id": "feature-initial", "code": "INIT-001", "title": "Initial product journey", "summary": "The first confirmed journey defines the Product foundation scope.",
@@ -250,7 +250,7 @@ func InitialFeatureCommandPayload(workspaceID, productID string) map[string]any 
 			"acceptance": []map[string]any{{"id": "initial-acceptance", "title": "The journey completes", "given": []string{"An authenticated operator"}, "when": "The operator completes the journey", "then": []string{"The outcome is recorded"}}},
 		},
 		"decisions": []any{},
-		"source":    map[string]any{"conversation_id": conversation.ConversationID(workspaceID, productID, "feature-initial"), "run_id": "run-initial", "source_ids": []string{sourceID}, "decision_ids": []string{}},
+		"source":    map[string]any{"conversation_id": conversation.ConversationID(tenantID, productID, "feature-initial"), "run_id": "run-initial", "source_ids": []string{sourceID}, "decision_ids": []string{}},
 	}
 }
 

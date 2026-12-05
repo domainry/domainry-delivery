@@ -16,9 +16,9 @@ import (
 	"github.com/domainry/domainry-orm/sqlhost"
 )
 
-func (store *Store) ListDeliveryRunSummaries(ctx context.Context, workspaceID, productID string) ([]deliveryrun.Summary, error) {
-	builder := ormquery.NewWorkspaceSelectBuilder(store.renderer, TableRuns, workspaceID).Columns(
-		"run_id", "workspace_id", "product_snapshot_json", "feature_snapshot_json", "code", "goal", "stage", "revision", "updated_at",
+func (store *Store) ListDeliveryRunSummaries(ctx context.Context, tenantID, productID string) ([]deliveryrun.Summary, error) {
+	builder := ormquery.NewTenantSelectBuilder(store.renderer, TableRuns, tenantID).Columns(
+		"run_id", "tenant_id", "product_snapshot_json", "feature_snapshot_json", "code", "goal", "stage", "revision", "updated_at",
 	)
 	if productID != "" {
 		builder.Where(ormquery.Equal("product_id", productID))
@@ -38,7 +38,7 @@ func (store *Store) ListDeliveryRunSummaries(ctx context.Context, workspaceID, p
 		var run deliveryrun.DeliveryRun
 		var productJSON, featureJSON []byte
 		var updatedAt int64
-		if err := rows.Scan(&run.ID, &run.WorkspaceID, &productJSON, &featureJSON, &run.Code, &run.Goal, &run.Stage, &run.Revision, &updatedAt); err != nil {
+		if err := rows.Scan(&run.ID, &run.TenantID, &productJSON, &featureJSON, &run.Code, &run.Goal, &run.Stage, &run.Revision, &updatedAt); err != nil {
 			_ = rows.Close()
 			return nil, storageError(err)
 		}
@@ -66,15 +66,15 @@ func (store *Store) ListDeliveryRunSummaries(ctx context.Context, workspaceID, p
 	for index := range runs {
 		runIDs[index] = runs[index].ID
 	}
-	units, err := loadSummaryComponents[deliveryrun.DeliveryUnit](ctx, store.db, store.renderer, TableDeliveryUnits, workspaceID, runIDs)
+	units, err := loadSummaryComponents[deliveryrun.DeliveryUnit](ctx, store.db, store.renderer, TableDeliveryUnits, tenantID, runIDs)
 	if err != nil {
 		return nil, err
 	}
-	checks, err := loadSummaryComponents[deliveryrun.ReleaseCheck](ctx, store.db, store.renderer, TableReleaseChecks, workspaceID, runIDs)
+	checks, err := loadSummaryComponents[deliveryrun.ReleaseCheck](ctx, store.db, store.renderer, TableReleaseChecks, tenantID, runIDs)
 	if err != nil {
 		return nil, err
 	}
-	releases, err := loadSummaryComponents[deliveryrun.Release](ctx, store.db, store.renderer, TableReleases, workspaceID, runIDs)
+	releases, err := loadSummaryComponents[deliveryrun.Release](ctx, store.db, store.renderer, TableReleases, tenantID, runIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -88,12 +88,12 @@ func (store *Store) ListDeliveryRunSummaries(ctx context.Context, workspaceID, p
 	return summaries, nil
 }
 
-func loadSummaryComponents[T any](ctx context.Context, database sqlhost.DBTX, renderer sqlRenderer, table, workspaceID string, runIDs []string) (map[string][]T, error) {
+func loadSummaryComponents[T any](ctx context.Context, database sqlhost.DBTX, renderer sqlRenderer, table, tenantID string, runIDs []string) (map[string][]T, error) {
 	values := make([]any, len(runIDs))
 	for index, runID := range runIDs {
 		values[index] = runID
 	}
-	statement, arguments, err := ormquery.NewWorkspaceSelectBuilder(renderer, table, workspaceID).
+	statement, arguments, err := ormquery.NewTenantSelectBuilder(renderer, table, tenantID).
 		Columns("run_id", "value_json").
 		Where(ormquery.In("run_id", values...)).
 		OrderBy(ormquery.Ascending("run_id"), ormquery.Ascending("ordinal")).
@@ -129,12 +129,12 @@ func loadSummaryComponents[T any](ctx context.Context, database sqlhost.DBTX, re
 	return components, nil
 }
 
-func (store *Store) Get(ctx context.Context, workspaceID, deliveryRunID string) (deliveryrun.DeliveryRun, error) {
-	return loadRunState(ctx, store.db, store.renderer, workspaceID, deliveryRunID)
+func (store *Store) Get(ctx context.Context, tenantID, deliveryRunID string) (deliveryrun.DeliveryRun, error) {
+	return loadRunState(ctx, store.db, store.renderer, tenantID, deliveryRunID)
 }
 
-func (store *Store) ListDeliveryRuns(ctx context.Context, workspaceID, productID string) ([]deliveryrun.DeliveryRun, error) {
-	builder := ormquery.NewWorkspaceSelectBuilder(store.renderer, TableRuns, workspaceID).Columns("run_id")
+func (store *Store) ListDeliveryRuns(ctx context.Context, tenantID, productID string) ([]deliveryrun.DeliveryRun, error) {
+	builder := ormquery.NewTenantSelectBuilder(store.renderer, TableRuns, tenantID).Columns("run_id")
 	if productID != "" {
 		builder.Where(ormquery.Equal("product_id", productID))
 	}
@@ -165,7 +165,7 @@ func (store *Store) ListDeliveryRuns(ctx context.Context, workspaceID, productID
 	}
 	runs := make([]deliveryrun.DeliveryRun, 0, len(ids))
 	for _, id := range ids {
-		run, err := loadRunState(ctx, store.db, store.renderer, workspaceID, id)
+		run, err := loadRunState(ctx, store.db, store.renderer, tenantID, id)
 		if err != nil {
 			return nil, err
 		}
@@ -176,7 +176,7 @@ func (store *Store) ListDeliveryRuns(ctx context.Context, workspaceID, productID
 
 func (store *Store) Transact(
 	ctx context.Context,
-	workspaceID string,
+	tenantID string,
 	deliveryRunID string,
 	mutation application.Mutation,
 	expectedRevision uint64,
@@ -184,9 +184,9 @@ func (store *Store) Transact(
 	install func(*productdomain.Product, *deliveryrun.DeliveryRun) error,
 ) (deliveryrun.DeliveryRun, error) {
 	return executeCommand(ctx, store, commandTarget{
-		workspaceID: workspaceID, resourceType: "delivery_run", resourceID: deliveryRunID, operationKind: "delivery_run_command",
+		tenantID: tenantID, resourceType: "delivery_run", resourceID: deliveryRunID, operationKind: "delivery_run_command",
 	}, mutation, func(transaction *sql.Tx) (deliveryrun.DeliveryRun, error) {
-		run, err := loadRunState(ctx, transaction, store.renderer, workspaceID, deliveryRunID)
+		run, err := loadRunState(ctx, transaction, store.renderer, tenantID, deliveryRunID)
 		if err != nil {
 			return deliveryrun.DeliveryRun{}, err
 		}
@@ -198,7 +198,7 @@ func (store *Store) Transact(
 			return deliveryrun.DeliveryRun{}, err
 		}
 		if (run.Stage == deliveryrun.StageLive || run.Stage == deliveryrun.StageVerified || mutation.CommandType == commanddomain.ReleaseDeployResult) && install != nil {
-			product, err := loadProductState(ctx, transaction, store.renderer, workspaceID, run.Product.ID)
+			product, err := loadProductState(ctx, transaction, store.renderer, tenantID, run.Product.ID)
 			if err != nil {
 				return deliveryrun.DeliveryRun{}, err
 			}

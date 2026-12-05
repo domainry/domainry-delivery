@@ -18,7 +18,7 @@ func (handler *Handler) uploadFeatureAttachment(writer http.ResponseWriter, requ
 		handler.writeError(writer, request, domain.Invalid("request_invalid"))
 		return
 	}
-	metadata, err := handler.service.UploadFeatureAttachment(request.Context(), request.PathValue("workspaceID"), request.PathValue("productID"), request.PathValue("featureID"), input)
+	metadata, err := handler.service.UploadFeatureAttachment(request.Context(), request.PathValue("tenantID"), request.PathValue("productID"), request.PathValue("featureID"), input)
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -27,7 +27,7 @@ func (handler *Handler) uploadFeatureAttachment(writer http.ResponseWriter, requ
 }
 
 func (handler *Handler) listFeatureAttachments(writer http.ResponseWriter, request *http.Request) {
-	values, err := handler.service.ListFeatureAttachments(request.Context(), request.PathValue("workspaceID"), request.PathValue("productID"), request.PathValue("featureID"))
+	values, err := handler.service.ListFeatureAttachments(request.Context(), request.PathValue("tenantID"), request.PathValue("productID"), request.PathValue("featureID"))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -36,7 +36,7 @@ func (handler *Handler) listFeatureAttachments(writer http.ResponseWriter, reque
 }
 
 func (handler *Handler) downloadFeatureAttachment(writer http.ResponseWriter, request *http.Request) {
-	value, err := handler.service.DownloadFeatureAttachment(request.Context(), request.PathValue("workspaceID"), request.PathValue("productID"), request.PathValue("featureID"), request.PathValue("attachmentID"))
+	value, err := handler.service.DownloadFeatureAttachment(request.Context(), request.PathValue("tenantID"), request.PathValue("productID"), request.PathValue("featureID"), request.PathValue("attachmentID"))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -57,7 +57,7 @@ func (handler *Handler) removeFeatureAttachment(writer http.ResponseWriter, requ
 		handler.writeError(writer, request, domain.Invalid("request_invalid"))
 		return
 	}
-	value, err := handler.service.RemoveFeatureAttachment(request.Context(), request.PathValue("workspaceID"), request.PathValue("productID"), request.PathValue("featureID"), request.PathValue("attachmentID"), input.ClientID, input.DeviceID, input.ExpectedRevision)
+	value, err := handler.service.RemoveFeatureAttachment(request.Context(), request.PathValue("tenantID"), request.PathValue("productID"), request.PathValue("featureID"), request.PathValue("attachmentID"), input.ClientID, input.DeviceID, input.ExpectedRevision)
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -74,7 +74,7 @@ func (handler *Handler) uploadAcceptanceAttachment(writer http.ResponseWriter, r
 		handler.writeError(writer, request, domain.Invalid("request_invalid"))
 		return
 	}
-	metadata, err := handler.service.UploadAcceptanceAttachment(request.Context(), request.PathValue("workspaceID"), request.PathValue("deliveryRunID"), input)
+	metadata, err := handler.service.UploadAcceptanceAttachment(request.Context(), request.PathValue("tenantID"), request.PathValue("deliveryRunID"), input)
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -83,7 +83,7 @@ func (handler *Handler) uploadAcceptanceAttachment(writer http.ResponseWriter, r
 }
 
 func (handler *Handler) downloadAcceptanceAttachment(writer http.ResponseWriter, request *http.Request) {
-	value, err := handler.service.DownloadAcceptanceAttachment(request.Context(), request.PathValue("workspaceID"), request.PathValue("deliveryRunID"), request.PathValue("attachmentID"))
+	value, err := handler.service.DownloadAcceptanceAttachment(request.Context(), request.PathValue("tenantID"), request.PathValue("deliveryRunID"), request.PathValue("attachmentID"))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -104,7 +104,7 @@ func (handler *Handler) removeAcceptanceAttachment(writer http.ResponseWriter, r
 		handler.writeError(writer, request, domain.Invalid("request_invalid"))
 		return
 	}
-	value, err := handler.service.RemoveAcceptanceAttachment(request.Context(), request.PathValue("workspaceID"), request.PathValue("deliveryRunID"), request.PathValue("attachmentID"), input.ClientID, input.DeviceID, input.ExpectedRevision)
+	value, err := handler.service.RemoveAcceptanceAttachment(request.Context(), request.PathValue("tenantID"), request.PathValue("deliveryRunID"), request.PathValue("attachmentID"), input.ClientID, input.DeviceID, input.ExpectedRevision)
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return

@@ -26,7 +26,7 @@ func TestDeliveryCommandTraceAndDetailUseCommittedOperationWithoutPrivatePayload
 	spanID, _ := trace.SpanIDFromHex("00f067aa0ba902b7")
 	parent := trace.ContextWithSpanContext(t.Context(), trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: spanID, TraceFlags: trace.FlagsSampled}))
 
-	target := commandTarget{workspaceID: "workspace-secret-123", resourceType: "product", resourceID: "product-secret-123", operationKind: "product_command"}
+	target := commandTarget{tenantID: "tenant-secret-123", resourceType: "product", resourceID: "product-secret-123", operationKind: "product_command"}
 	mutation := application.Mutation{
 		ClientID: "client-secret-123", Fingerprint: strings.Repeat("a", 64), CommandType: "product.update",
 		ActorID: "actor-secret-123", OccurredAt: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC),
@@ -54,13 +54,13 @@ func TestDeliveryCommandTraceAndDetailUseCommittedOperationWithoutPrivatePayload
 	if len(spans) != 2 || spans[0].SpanKind() != trace.SpanKindInternal || spans[0].Parent().TraceID() != traceID || spans[0].Parent().SpanID() != spanID {
 		t.Fatalf("command spans=%+v", spans)
 	}
-	executionID := operationID(target.workspaceID, target.resourceType, target.resourceID, target.operationKind, mutation.ClientID)
+	executionID := operationID(target.tenantID, target.resourceType, target.resourceID, target.operationKind, mutation.ClientID)
 	firstAttributes := deliveryCommandTraceAttributes(spans[0].Attributes())
 	secondAttributes := deliveryCommandTraceAttributes(spans[1].Attributes())
 	if firstAttributes["domainry.execution_id"] != executionID || firstAttributes["domainry.content.reference"] != monitoringmodel.DeliveryCommandContentReference(executionID) || firstAttributes["domainry.outcome"] != "committed" || secondAttributes["domainry.outcome"] != "replayed" {
 		t.Fatalf("first=%v second=%v", firstAttributes, secondAttributes)
 	}
-	for _, forbidden := range []string{target.workspaceID, target.resourceID, mutation.ClientID, mutation.Fingerprint, mutation.ActorID, "customer-result-secret"} {
+	for _, forbidden := range []string{target.tenantID, target.resourceID, mutation.ClientID, mutation.Fingerprint, mutation.ActorID, "customer-result-secret"} {
 		for _, attributes := range []map[string]string{firstAttributes, secondAttributes} {
 			for key, value := range attributes {
 				if strings.Contains(key, forbidden) || strings.Contains(value, forbidden) {
@@ -75,14 +75,14 @@ func TestDeliveryCommandTraceAndDetailUseCommittedOperationWithoutPrivatePayload
 		OwnerExecutionID: executionID, ContentReference: monitoringmodel.DeliveryCommandContentReference(executionID),
 		SpanKind: monitoringmodel.DeliveryCommandSpanKind, OperationKey: monitoringmodel.DeliveryCommandExecuteOperation,
 	}
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: target.workspaceID, SubjectID: "operator-secret-123", RequestID: strings.Repeat("1", 32)}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: target.tenantID, SubjectID: "operator-secret-123", RequestID: strings.Repeat("1", 32)}
 	detail, err := store.DeliveryTraceDetail(t.Context(), request, principal)
 	if err != nil || detail.ValidateFor(request) != nil {
 		t.Fatalf("detail=%+v err=%v", detail, err)
 	}
 	encoded, _ := json.Marshal(detail)
 	text := string(encoded)
-	for _, forbidden := range []string{target.workspaceID, target.resourceID, mutation.ClientID, mutation.Fingerprint, mutation.ActorID, principal.SubjectID, "customer-result-secret"} {
+	for _, forbidden := range []string{target.tenantID, target.resourceID, mutation.ClientID, mutation.Fingerprint, mutation.ActorID, principal.SubjectID, "customer-result-secret"} {
 		if strings.Contains(text, forbidden) {
 			t.Fatalf("private value %q escaped into detail: %s", forbidden, text)
 		}
@@ -93,14 +93,14 @@ func TestDeliveryCommandTraceAndDetailUseCommittedOperationWithoutPrivatePayload
 		}
 	}
 
-	request.ContentReference = monitoringmodel.DeliveryCommandContentReference(operationID("other-workspace", "product", "other-product", "product_command", "other-client"))
+	request.ContentReference = monitoringmodel.DeliveryCommandContentReference(operationID("other-tenant", "product", "other-product", "product_command", "other-client"))
 	if _, err = store.DeliveryTraceDetail(t.Context(), request, principal); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorNotFound {
 		t.Fatalf("forged reference err=%v", err)
 	}
 	request.ContentReference = monitoringmodel.DeliveryCommandContentReference(executionID)
-	principal.WorkspaceID = "another-workspace"
+	principal.TenantID = "another-tenant"
 	if _, err = store.DeliveryTraceDetail(t.Context(), request, principal); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorNotFound {
-		t.Fatalf("cross-workspace detail err=%v", err)
+		t.Fatalf("cross-tenant detail err=%v", err)
 	}
 }
 
@@ -108,7 +108,7 @@ func TestDeliveryCommandRollbackLeavesNoResolvableDetail(t *testing.T) {
 	store := openTestStore(t)
 	defer store.Close()
 	recorder := deliveryCommandTraceRecorder(t)
-	target := commandTarget{workspaceID: "workspace-rollback", resourceType: "product", resourceID: "product-rollback", operationKind: "product_command"}
+	target := commandTarget{tenantID: "tenant-rollback", resourceType: "product", resourceID: "product-rollback", operationKind: "product_command"}
 	mutation := application.Mutation{ClientID: "client-rollback", Fingerprint: strings.Repeat("b", 64), CommandType: "product.update", ActorID: "actor-rollback", OccurredAt: time.Now().UTC()}
 	_, err := executeCommand(t.Context(), store, target, mutation, func(_ *sql.Tx) (string, error) {
 		return "", domain.Conflict(1)
@@ -120,13 +120,13 @@ func TestDeliveryCommandRollbackLeavesNoResolvableDetail(t *testing.T) {
 	if len(spans) != 1 || deliveryCommandTraceAttributes(spans[0].Attributes())["domainry.outcome"] != "error" {
 		t.Fatalf("rollback spans=%+v", spans)
 	}
-	executionID := operationID(target.workspaceID, target.resourceType, target.resourceID, target.operationKind, mutation.ClientID)
+	executionID := operationID(target.tenantID, target.resourceType, target.resourceID, target.operationKind, mutation.ClientID)
 	request := monitoringcontract.TraceDetailRequest{
 		ContractVersion: monitoringcontract.TraceDetailContractVersion, Owner: operationOwner, OwnerExecutionID: executionID,
 		ContentReference: monitoringmodel.DeliveryCommandContentReference(executionID), SpanKind: monitoringmodel.DeliveryCommandSpanKind,
 		OperationKey: monitoringmodel.DeliveryCommandExecuteOperation,
 	}
-	principal := monitoringcontract.TraceDetailPrincipal{WorkspaceID: target.workspaceID, SubjectID: "operator", RequestID: strings.Repeat("2", 32)}
+	principal := monitoringcontract.TraceDetailPrincipal{TenantID: target.tenantID, SubjectID: "operator", RequestID: strings.Repeat("2", 32)}
 	if _, err = store.DeliveryTraceDetail(t.Context(), request, principal); monitoringcontract.TraceDetailErrorCodeOf(err) != monitoringcontract.TraceDetailErrorNotFound {
 		t.Fatalf("rolled-back detail err=%v", err)
 	}

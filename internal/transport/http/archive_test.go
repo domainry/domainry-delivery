@@ -57,7 +57,7 @@ func TestFeatureConversationAndAttachmentArchive(t *testing.T) {
 		Products: store, Runs: store, Lifecycle: store, Conversations: store,
 		Attachments: objects, AttachmentRecords: store,
 	}), "delivery-test")
-	requestContext := application.WithTrustedPrincipal(context.Background(), "workspace-1", delivery.Actor{ID: "owner", Kind: delivery.ActorHuman}, application.PermissionProductRead, application.PermissionProductWrite)
+	requestContext := application.WithTrustedPrincipal(context.Background(), "tenant-1", delivery.Actor{ID: "owner", Kind: delivery.ActorHuman}, application.PermissionProductRead, application.PermissionProductWrite)
 	call := func(method, path string, body any) (int, map[string]any) {
 		t.Helper()
 		var raw []byte
@@ -73,7 +73,7 @@ func TestFeatureConversationAndAttachmentArchive(t *testing.T) {
 		}
 		return response.Code, result
 	}
-	productPath := "/api/v1/workspaces/workspace-1/products/product-1"
+	productPath := "/api/v1/tenants/tenant-1/products/product-1"
 	status, value := call(http.MethodPost, productPath+"/commands", map[string]any{
 		"client_id": "product-create-1", "expected_revision": 0, "type": "product.create",
 		"payload": map[string]any{

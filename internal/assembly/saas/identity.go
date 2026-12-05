@@ -39,7 +39,7 @@ func (applicationRuntime *Application) openExternalIdentity(ctx context.Context,
 	if closeErr != nil {
 		return ExternalIdentity{}, closeErr
 	}
-	if len(config.Workspace.InitialRoleKeys) != 1 {
+	if len(config.Tenant.InitialRoleKeys) != 1 {
 		return ExternalIdentity{}, fmt.Errorf("Delivery external identity requires exactly one initial personal role")
 	}
 	handle, err := applicationRuntime.store.ExternalIdentityDatabaseHandle(ctx)
@@ -47,7 +47,7 @@ func (applicationRuntime *Application) openExternalIdentity(ctx context.Context,
 		return ExternalIdentity{}, err
 	}
 	reference := identity.ApplicationRef{
-		WorkspaceID: identity.WorkspaceID(config.InstallationID), ApplicationKey: identity.ApplicationKey(config.ApplicationKey),
+		TenantID: identity.TenantID(config.InstallationID), ApplicationKey: identity.ApplicationKey(config.ApplicationKey),
 	}
 	binding, err := bridgemodule.NewFactory(configFile, options).OpenExternalWithDatabase(ctx, reference, handle)
 	if err != nil {
@@ -95,7 +95,7 @@ func (applicationRuntime *Application) openExternalIdentity(ctx context.Context,
 		grants = append(grants, identity.ProjectRolePermission{PermissionKey: definition.PermissionKey, DataScope: identity.DataScopeAll})
 	}
 	if _, err = publisher.PublishProjectRoles(ctx, identity.ProjectRoleCatalog{SourceOwner: deliveryPermissionOwner, Roles: []identity.ProjectRoleDefinition{{
-		Key: config.Workspace.InitialRoleKeys[0], Name: "Delivery owner", Audience: "user", AssignmentMode: "manual",
+		Key: config.Tenant.InitialRoleKeys[0], Name: "Delivery owner", Audience: "user", AssignmentMode: "manual",
 		Permissions: grants,
 	}}}); err != nil {
 		return ExternalIdentity{}, fmt.Errorf("publish Delivery external role: %w", err)

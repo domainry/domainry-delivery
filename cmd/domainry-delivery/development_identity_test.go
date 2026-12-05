@@ -13,7 +13,7 @@ import (
 
 func TestDevelopmentIdentityResolvesServerOwnedPrincipal(t *testing.T) {
 	t.Setenv(developmentIdentityEnv, "true")
-	t.Setenv("DELIVERY_DEV_WORKSPACE_ID", "workspace-local")
+	t.Setenv("DELIVERY_DEV_TENANT_ID", "tenant-local")
 	t.Setenv("DELIVERY_DEV_USER_TOKEN", "user-token")
 	t.Setenv("DELIVERY_DEV_PM_TOKEN", "pm-token")
 	t.Setenv("DELIVERY_DEV_RD_TOKEN", "rd-token")
@@ -27,7 +27,7 @@ func TestDevelopmentIdentityResolvesServerOwnedPrincipal(t *testing.T) {
 	}
 	service := application.NewService(application.Ports{})
 	handler := identity.Authenticate(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		session, err := service.Session(request.Context(), "workspace-local")
+		session, err := service.Session(request.Context(), "tenant-local")
 		if err != nil {
 			t.Fatalf("resolve session: %v", err)
 		}
@@ -42,8 +42,8 @@ func TestDevelopmentIdentityResolvesServerOwnedPrincipal(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := delivery.Session{
-		WorkspaceID: "workspace-local",
-		Actor:       delivery.Actor{ID: "local-pm", Kind: delivery.ActorAgent},
+		TenantID: "tenant-local",
+		Actor:    delivery.Actor{ID: "local-pm", Kind: delivery.ActorAgent},
 		Permissions: []string{
 			application.PermissionDeploymentRecord,
 			application.PermissionProductRead,
@@ -65,7 +65,7 @@ func TestDevelopmentIdentityRejectsNonLoopbackListener(t *testing.T) {
 }
 
 func TestDevelopmentIdentityUsesCanonicalHTTPErrorResponse(t *testing.T) {
-	identity := developmentIdentity{workspaceID: "workspace-local"}
+	identity := developmentIdentity{tenantID: "tenant-local"}
 	handler := identity.Authenticate(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("unauthenticated request reached the protected handler")
 	}))

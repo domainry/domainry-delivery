@@ -10,12 +10,12 @@ import (
 	delivery "github.com/domainry/domainry-delivery/internal/domain"
 )
 
-func authenticatedSession(ctx context.Context, workspaceID string) (delivery.Session, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
+func authenticatedSession(ctx context.Context, tenantID string) (delivery.Session, error) {
+	tenantID = strings.TrimSpace(tenantID)
 	if ctx != nil {
 		if principal, ok := ctx.Value(trustedPrincipalContextKey{}).(trustedPrincipal); ok {
-			if principal.WorkspaceID != workspaceID {
-				return delivery.Session{}, delivery.Forbidden("identity_workspace_mismatch")
+			if principal.TenantID != tenantID {
+				return delivery.Session{}, delivery.Forbidden("identity_tenant_mismatch")
 			}
 			permissions := make([]string, 0, len(principal.Permissions))
 			for permission, granted := range principal.Permissions {
@@ -24,7 +24,7 @@ func authenticatedSession(ctx context.Context, workspaceID string) (delivery.Ses
 				}
 			}
 			sort.Strings(permissions)
-			return delivery.Session{WorkspaceID: workspaceID, Actor: principal.Actor, Permissions: permissions}, nil
+			return delivery.Session{TenantID: tenantID, Actor: principal.Actor, Permissions: permissions}, nil
 		}
 	}
 
@@ -32,8 +32,8 @@ func authenticatedSession(ctx context.Context, workspaceID string) (delivery.Ses
 	if !ok || !principal.Known || strings.TrimSpace(principal.UserID) == "" {
 		return delivery.Session{}, delivery.Forbidden("authentication_required")
 	}
-	if strings.TrimSpace(principal.WorkspaceID) != workspaceID {
-		return delivery.Session{}, delivery.Forbidden("identity_workspace_mismatch")
+	if strings.TrimSpace(principal.TenantID) != tenantID {
+		return delivery.Session{}, delivery.Forbidden("identity_tenant_mismatch")
 	}
 	kind := delivery.ActorHuman
 	if principal.Workload != nil {
@@ -42,7 +42,7 @@ func authenticatedSession(ctx context.Context, workspaceID string) (delivery.Ses
 	permissions := append([]string(nil), principal.Permissions...)
 	sort.Strings(permissions)
 	return delivery.Session{
-		WorkspaceID: workspaceID,
+		TenantID:    tenantID,
 		Actor:       delivery.Actor{ID: principal.UserID, Kind: kind},
 		Permissions: permissions,
 	}, nil
@@ -57,7 +57,7 @@ const (
 )
 
 type trustedPrincipal struct {
-	WorkspaceID string
+	TenantID    string
 	Actor       delivery.Actor
 	Permissions map[string]bool
 }
@@ -66,7 +66,7 @@ type trustedPrincipalContextKey struct{}
 
 // WithTrustedPrincipal is an in-process boundary for an embedding host or a
 // verified infrastructure adapter. HTTP request data must never call it.
-func WithTrustedPrincipal(ctx context.Context, workspaceID string, actor delivery.Actor, permissions ...string) context.Context {
+func WithTrustedPrincipal(ctx context.Context, tenantID string, actor delivery.Actor, permissions ...string) context.Context {
 	grants := make(map[string]bool, len(permissions))
 	for _, permission := range permissions {
 		permission = strings.TrimSpace(permission)
@@ -75,17 +75,17 @@ func WithTrustedPrincipal(ctx context.Context, workspaceID string, actor deliver
 		}
 	}
 	return context.WithValue(ctx, trustedPrincipalContextKey{}, trustedPrincipal{
-		WorkspaceID: strings.TrimSpace(workspaceID), Actor: actor, Permissions: grants,
+		TenantID: strings.TrimSpace(tenantID), Actor: actor, Permissions: grants,
 	})
 }
 
-func authenticatedActor(ctx context.Context, workspaceID, permission string, forcedKind *delivery.ActorKind) (delivery.Actor, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
+func authenticatedActor(ctx context.Context, tenantID, permission string, forcedKind *delivery.ActorKind) (delivery.Actor, error) {
+	tenantID = strings.TrimSpace(tenantID)
 	permission = strings.TrimSpace(permission)
 	if ctx != nil {
 		if principal, ok := ctx.Value(trustedPrincipalContextKey{}).(trustedPrincipal); ok {
-			if principal.WorkspaceID != workspaceID {
-				return delivery.Actor{}, delivery.Forbidden("identity_workspace_mismatch")
+			if principal.TenantID != tenantID {
+				return delivery.Actor{}, delivery.Forbidden("identity_tenant_mismatch")
 			}
 			if !principal.Permissions[permission] {
 				return delivery.Actor{}, delivery.Forbidden("permission_denied")
@@ -105,8 +105,8 @@ func authenticatedActor(ctx context.Context, workspaceID, permission string, for
 	if !ok || !principal.Known || strings.TrimSpace(principal.UserID) == "" {
 		return delivery.Actor{}, delivery.Forbidden("authentication_required")
 	}
-	if strings.TrimSpace(principal.WorkspaceID) != workspaceID {
-		return delivery.Actor{}, delivery.Forbidden("identity_workspace_mismatch")
+	if strings.TrimSpace(principal.TenantID) != tenantID {
+		return delivery.Actor{}, delivery.Forbidden("identity_tenant_mismatch")
 	}
 	if !principal.HasPermission(permission) {
 		return delivery.Actor{}, delivery.Forbidden("permission_denied")

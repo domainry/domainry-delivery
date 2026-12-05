@@ -20,8 +20,8 @@ type AppendFeatureMessage struct {
 	AttachmentIDs    []string `json:"attachment_ids"`
 }
 
-func (service *Service) AppendFeatureMessage(ctx context.Context, workspaceID, productID, featureID string, input AppendFeatureMessage) (conversation.Message, error) {
-	actor, err := authenticatedActor(ctx, workspaceID, PermissionProductWrite, nil)
+func (service *Service) AppendFeatureMessage(ctx context.Context, tenantID, productID, featureID string, input AppendFeatureMessage) (conversation.Message, error) {
+	actor, err := authenticatedActor(ctx, tenantID, PermissionProductWrite, nil)
 	if err != nil {
 		return conversation.Message{}, err
 	}
@@ -37,11 +37,11 @@ func (service *Service) AppendFeatureMessage(ctx context.Context, workspaceID, p
 	if len(input.AttachmentIDs) > 10 {
 		return conversation.Message{}, domain.Invalid("request_invalid")
 	}
-	if _, err := service.ports.Products.GetProduct(ctx, workspaceID, productID); err != nil {
+	if _, err := service.ports.Products.GetProduct(ctx, tenantID, productID); err != nil {
 		return conversation.Message{}, err
 	}
-	conversationID := conversation.ConversationID(workspaceID, productID, featureID)
-	messageID, err := entityid.Derive("delmsg", "delivery.feature-message", workspaceID, productID, featureID, input.ClientID)
+	conversationID := conversation.ConversationID(tenantID, productID, featureID)
+	messageID, err := entityid.Derive("delmsg", "delivery.feature-message", tenantID, productID, featureID, input.ClientID)
 	if err != nil {
 		return conversation.Message{}, domain.Invalid("request_invalid")
 	}
@@ -51,8 +51,8 @@ func (service *Service) AppendFeatureMessage(ctx context.Context, workspaceID, p
 		SourceID: conversation.SourceID(conversationID, messageID), CreatedBy: actor.ID, DeviceID: input.DeviceID,
 		CreatedAt: service.now().UnixMilli(),
 	}
-	if _, err := service.ports.Conversations.GetMessage(ctx, workspaceID, productID, featureID, message.ID); err == nil {
-		return service.ports.Conversations.PutMessage(ctx, workspaceID, productID, featureID, message)
+	if _, err := service.ports.Conversations.GetMessage(ctx, tenantID, productID, featureID, message.ID); err == nil {
+		return service.ports.Conversations.PutMessage(ctx, tenantID, productID, featureID, message)
 	} else if !isNotFound(err) {
 		return conversation.Message{}, err
 	}
@@ -60,12 +60,12 @@ func (service *Service) AppendFeatureMessage(ctx context.Context, workspaceID, p
 		if !conversation.ValidID(id) {
 			return conversation.Message{}, domain.Invalid("request_invalid")
 		}
-		metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, workspaceID, productID, featureID, id)
+		metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, productID, featureID, id)
 		if err != nil || !metadata.Active {
 			return conversation.Message{}, domain.Invalid("feature_source_reference_unverified")
 		}
 	}
-	return service.ports.Conversations.PutMessage(ctx, workspaceID, productID, featureID, message)
+	return service.ports.Conversations.PutMessage(ctx, tenantID, productID, featureID, message)
 }
 
 type FeatureMessagesPage struct {
@@ -74,8 +74,8 @@ type FeatureMessagesPage struct {
 	NextCursor     string                 `json:"next_cursor,omitempty"`
 }
 
-func (service *Service) ListFeatureMessages(ctx context.Context, workspaceID, productID, featureID, cursor string, limit int) (FeatureMessagesPage, error) {
-	if _, err := authenticatedActor(ctx, workspaceID, PermissionProductRead, nil); err != nil {
+func (service *Service) ListFeatureMessages(ctx context.Context, tenantID, productID, featureID, cursor string, limit int) (FeatureMessagesPage, error) {
+	if _, err := authenticatedActor(ctx, tenantID, PermissionProductRead, nil); err != nil {
 		return FeatureMessagesPage{}, err
 	}
 	if !conversation.ValidID(productID) || !conversation.ValidID(featureID) || limit < 0 || limit > 100 {
@@ -89,17 +89,17 @@ func (service *Service) ListFeatureMessages(ctx context.Context, workspaceID, pr
 			return FeatureMessagesPage{}, domain.Invalid("request_invalid")
 		}
 	}
-	if _, err := service.ports.Products.GetProduct(ctx, workspaceID, productID); err != nil {
+	if _, err := service.ports.Products.GetProduct(ctx, tenantID, productID); err != nil {
 		return FeatureMessagesPage{}, err
 	}
 	if limit == 0 {
 		limit = 100
 	}
-	messages, err := service.ports.Conversations.ListMessages(ctx, workspaceID, productID, featureID, afterID, limit)
+	messages, err := service.ports.Conversations.ListMessages(ctx, tenantID, productID, featureID, afterID, limit)
 	if err != nil {
 		return FeatureMessagesPage{}, err
 	}
-	page := FeatureMessagesPage{ConversationID: conversation.ConversationID(workspaceID, productID, featureID), Data: messages.Messages}
+	page := FeatureMessagesPage{ConversationID: conversation.ConversationID(tenantID, productID, featureID), Data: messages.Messages}
 	if messages.HasMore {
 		if messages.NextAfterID < 1 {
 			return FeatureMessagesPage{}, domain.Invalid("message_cursor_invalid")

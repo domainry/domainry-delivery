@@ -19,7 +19,7 @@ const migrationLedgerTable = "_schema_migrations"
 
 func StandaloneHostSchemaOwnership() []schemaownership.Table {
 	return []schemaownership.Table{{
-		Name: migrationLedgerTable, Owner: "delivery-host", Kind: schemaownership.KindInfrastructure, WorkspaceScope: schemaownership.ScopeInstallation,
+		Name: migrationLedgerTable, Owner: "delivery-host", Kind: schemaownership.KindInfrastructure, TenantScope: schemaownership.ScopeInstallation,
 		RetentionClass: schemaownership.RetentionInstallation, PrimaryKey: []string{"id"}, UniqueKey: []string{"owner", "version"},
 		BoundedQueryPath: "exact migration owner and version", DeletionPolicy: "retained for the standalone database lifetime",
 	}}

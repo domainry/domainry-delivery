@@ -18,7 +18,7 @@ type Actor struct {
 // Session exposes non-secret authenticated identity facts. Authorization
 // remains server-side and is evaluated for every command.
 type Session struct {
-	WorkspaceID string   `json:"workspace_id"`
+	TenantID    string   `json:"tenant_id"`
 	Actor       Actor    `json:"actor"`
 	Permissions []string `json:"permissions"`
 }

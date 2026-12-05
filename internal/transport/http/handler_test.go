@@ -61,28 +61,28 @@ func TestExistingSourceProductCreateReadAndAgentContext(t *testing.T) {
 	}
 	body, _ := json.Marshal(command)
 	requestContext := application.WithTrustedPrincipal(
-		context.Background(), "workspace-1", delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
+		context.Background(), "tenant-1", delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
 		application.PermissionProductRead, application.PermissionProductWrite,
 	)
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/workspaces/workspace-1/products/product-1/commands", strings.NewReader(string(body))).WithContext(requestContext)
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/tenants/tenant-1/products/product-1/commands", strings.NewReader(string(body))).WithContext(requestContext)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusCreated {
 		t.Fatalf("create status=%d body=%s", response.Code, response.Body.String())
 	}
-	storedProduct, err := store.GetProduct(requestContext, "workspace-1", "product-1")
+	storedProduct, err := store.GetProduct(requestContext, "tenant-1", "product-1")
 	if err != nil || storedProduct.Engineering.SourceRef != sourceRef {
 		t.Fatalf("stored Product source mismatch: source=%q error=%v", storedProduct.Engineering.SourceRef, err)
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/api/v1/workspaces/workspace-1/products/product-1", nil).WithContext(requestContext)
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/tenants/tenant-1/products/product-1", nil).WithContext(requestContext)
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"current_definition_revision":1`) || !strings.Contains(response.Body.String(), `"mode":"adopt_existing_source"`) || !strings.Contains(response.Body.String(), `"status":"ready"`) {
 		t.Fatalf("get status=%d body=%s", response.Code, response.Body.String())
 	}
 
-	request = httptest.NewRequest(http.MethodGet, "/api/v1/workspaces/workspace-1/products/product-1/agent-context", nil).WithContext(requestContext)
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/tenants/tenant-1/products/product-1/agent-context", nil).WithContext(requestContext)
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"feature.discovery.replace"`) || strings.Contains(response.Body.String(), `"product.engineering.prepare.start"`) {
@@ -90,11 +90,11 @@ func TestExistingSourceProductCreateReadAndAgentContext(t *testing.T) {
 	}
 
 	featureID := "feature-existing-source"
-	featurePayload := testfixture.InitialFeatureCommandPayload("workspace-1", "product-1")
+	featurePayload := testfixture.InitialFeatureCommandPayload("tenant-1", "product-1")
 	featurePayload["feature_id"] = featureID
 	featurePayload["code"] = "F-SOURCE"
 	featurePayload["source"] = map[string]any{
-		"conversation_id": conversation.ConversationID("workspace-1", "product-1", featureID),
+		"conversation_id": conversation.ConversationID("tenant-1", "product-1", featureID),
 		"run_id":          "run-existing-source-1",
 		"source_ids":      []string{sourceRef, "https://example.com/evidence/initial-journey"},
 		"decision_ids":    []string{},
@@ -118,7 +118,7 @@ func TestExistingSourceProductCreateReadAndAgentContext(t *testing.T) {
 		"payload": featurePayload,
 	}
 	body, _ = json.Marshal(command)
-	request = httptest.NewRequest(http.MethodPost, "/api/v1/workspaces/workspace-1/products/product-1/commands", strings.NewReader(string(body))).WithContext(requestContext)
+	request = httptest.NewRequest(http.MethodPost, "/api/v1/tenants/tenant-1/products/product-1/commands", strings.NewReader(string(body))).WithContext(requestContext)
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
@@ -134,7 +134,7 @@ func TestArchivedProductsCanBeListedAndRestored(t *testing.T) {
 	defer store.Close()
 	handler := httpapi.New(application.NewService(application.Ports{Products: store, Runs: store, Lifecycle: store}), "delivery-test")
 	requestContext := application.WithTrustedPrincipal(
-		context.Background(), "workspace-1", delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
+		context.Background(), "tenant-1", delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
 		application.PermissionProductRead, application.PermissionProductWrite,
 	)
 	dispatch := func(clientID string, expectedRevision uint64, commandType string, payload map[string]any, expectedStatus int) []byte {
@@ -145,7 +145,7 @@ func TestArchivedProductsCanBeListedAndRestored(t *testing.T) {
 		if marshalErr != nil {
 			t.Fatal(marshalErr)
 		}
-		request := httptest.NewRequest(http.MethodPost, "/api/v1/workspaces/workspace-1/products/product-1/commands", strings.NewReader(string(body))).WithContext(requestContext)
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/tenants/tenant-1/products/product-1/commands", strings.NewReader(string(body))).WithContext(requestContext)
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != expectedStatus {
@@ -162,7 +162,7 @@ func TestArchivedProductsCanBeListedAndRestored(t *testing.T) {
 	}, http.StatusCreated)
 	dispatch("delete-product", 1, "product.delete", map[string]any{}, http.StatusOK)
 
-	request := httptest.NewRequest(http.MethodGet, "/api/v1/workspaces/workspace-1/archived-products", nil).WithContext(requestContext)
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/tenants/tenant-1/archived-products", nil).WithContext(requestContext)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"product.restore"`) {
@@ -170,7 +170,7 @@ func TestArchivedProductsCanBeListedAndRestored(t *testing.T) {
 	}
 
 	dispatch("restore-product", 2, "product.restore", map[string]any{}, http.StatusOK)
-	request = httptest.NewRequest(http.MethodGet, "/api/v1/workspaces/workspace-1/products", nil).WithContext(requestContext)
+	request = httptest.NewRequest(http.MethodGet, "/api/v1/tenants/tenant-1/products", nil).WithContext(requestContext)
 	response = httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"id":"product-1"`) {
@@ -186,15 +186,15 @@ func TestVerifiedFrontendCompletionProjectsFoundationInstallation(t *testing.T) 
 	defer store.Close()
 	handler := httpapi.New(application.NewService(application.Ports{Products: store, Runs: store, Lifecycle: store}), "delivery-test")
 	humanContext := application.WithTrustedPrincipal(
-		context.Background(), "workspace-1", delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
+		context.Background(), "tenant-1", delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
 		application.PermissionProductRead, application.PermissionProductWrite,
 	)
 	agentContext := application.WithTrustedPrincipal(
-		context.Background(), "workspace-1", delivery.Actor{ID: "rd-agent", Kind: delivery.ActorAgent},
+		context.Background(), "tenant-1", delivery.Actor{ID: "rd-agent", Kind: delivery.ActorAgent},
 		application.PermissionProductWrite,
 	)
 	systemContext := application.WithTrustedPrincipal(
-		context.Background(), "workspace-1", delivery.Actor{ID: "deck", Kind: delivery.ActorSystem},
+		context.Background(), "tenant-1", delivery.Actor{ID: "deck", Kind: delivery.ActorSystem},
 		application.PermissionDeploymentRecord,
 	)
 	dispatch := func(requestContext context.Context, clientID string, expectedRevision uint64, commandType string, payload map[string]any, expectedStatus int) []byte {
@@ -205,7 +205,7 @@ func TestVerifiedFrontendCompletionProjectsFoundationInstallation(t *testing.T) 
 		if marshalErr != nil {
 			t.Fatal(marshalErr)
 		}
-		request := httptest.NewRequest(http.MethodPost, "/api/v1/workspaces/workspace-1/products/product-1/commands", strings.NewReader(string(body))).WithContext(requestContext)
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/tenants/tenant-1/products/product-1/commands", strings.NewReader(string(body))).WithContext(requestContext)
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != expectedStatus {
@@ -221,7 +221,7 @@ func TestVerifiedFrontendCompletionProjectsFoundationInstallation(t *testing.T) 
 		"definition":  map[string]any{"schema_version": 2, "actors": []any{}, "scenarios": []any{}, "objects": []any{}, "rules": []any{}, "exceptions": []any{}, "actions": []any{}, "pages": []any{}, "access": map[string]any{}, "integrations": []any{}, "automations": []any{}, "configuration": []any{}, "quality_constraints": []any{}},
 		"decisions":   []any{},
 	}, http.StatusCreated)
-	dispatch(agentContext, "initial-feature", 1, "feature.discovery.replace", testfixture.InitialFeatureCommandPayload("workspace-1", "product-1"), http.StatusOK)
+	dispatch(agentContext, "initial-feature", 1, "feature.discovery.replace", testfixture.InitialFeatureCommandPayload("tenant-1", "product-1"), http.StatusOK)
 	dispatch(humanContext, "confirm-initial-feature", 2, "feature.confirm", map[string]any{"feature_id": "feature-initial", "draft_version": 1}, http.StatusOK)
 	dispatch(agentContext, "engineering-start", 3, "product.engineering.prepare.start", map[string]any{}, http.StatusOK)
 	designResponse := dispatch(agentContext, "engineering-complete", 4, "product.engineering.prepare.complete", map[string]any{
@@ -273,7 +273,7 @@ func TestVerifiedFrontendCompletionProjectsFoundationInstallation(t *testing.T) 
 		"identity_baseline_result":    "passed",
 	}, http.StatusOK)
 
-	request := httptest.NewRequest(http.MethodGet, "/api/v1/workspaces/workspace-1/products/product-1", nil).WithContext(humanContext)
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/tenants/tenant-1/products/product-1", nil).WithContext(humanContext)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"status":"ready"`) {
@@ -289,10 +289,10 @@ func TestAcceptLanguageLocalizesErrorsWithoutChangingCodes(t *testing.T) {
 	defer store.Close()
 	handler := httpapi.New(application.NewService(application.Ports{Products: store, Runs: store, Lifecycle: store}), "delivery-test")
 	requestContext := application.WithTrustedPrincipal(
-		context.Background(), "workspace-1", delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
+		context.Background(), "tenant-1", delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
 		application.PermissionProductRead,
 	)
-	request := httptest.NewRequest(http.MethodGet, "/api/v1/workspaces/workspace-1/products/missing", nil).WithContext(requestContext)
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/tenants/tenant-1/products/missing", nil).WithContext(requestContext)
 	request.Header.Set("Accept-Language", "es-MX,es;q=0.9")
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
@@ -316,7 +316,7 @@ func TestCommandEnvelopeIsValidatedBeforeDispatch(t *testing.T) {
 	defer store.Close()
 	handler := httpapi.New(application.NewService(application.Ports{Products: store, Runs: store, Lifecycle: store}), "delivery-test")
 	requestContext := application.WithTrustedPrincipal(
-		context.Background(), "workspace-1", delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
+		context.Background(), "tenant-1", delivery.Actor{ID: "owner", Kind: delivery.ActorHuman},
 		application.PermissionProductWrite,
 	)
 	for _, test := range []struct {
@@ -329,7 +329,7 @@ func TestCommandEnvelopeIsValidatedBeforeDispatch(t *testing.T) {
 		{name: "missing payload", body: `{"client_id":"request-1","expected_revision":0,"type":"product.create"}`, code: "delivery.payload_invalid"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodPost, "/api/v1/workspaces/workspace-1/products/product-1/commands", strings.NewReader(test.body)).WithContext(requestContext)
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/tenants/tenant-1/products/product-1/commands", strings.NewReader(test.body)).WithContext(requestContext)
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
 			if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), `"code":"`+test.code+`"`) {
@@ -340,7 +340,7 @@ func TestCommandEnvelopeIsValidatedBeforeDispatch(t *testing.T) {
 
 	request := httptest.NewRequest(
 		http.MethodPost,
-		"/api/v1/workspaces/workspace-1/products/missing/commands",
+		"/api/v1/tenants/tenant-1/products/missing/commands",
 		strings.NewReader(`{"client_id":"rebase-1","expected_revision":1,"type":"feature.rebase","payload":{"feature_id":"feature-1","feature_revision":1}}`),
 	).WithContext(requestContext)
 	response := httptest.NewRecorder()
@@ -351,7 +351,7 @@ func TestCommandEnvelopeIsValidatedBeforeDispatch(t *testing.T) {
 
 	request = httptest.NewRequest(
 		http.MethodPost,
-		"/api/v1/workspaces/workspace-1/products/missing/commands",
+		"/api/v1/tenants/tenant-1/products/missing/commands",
 		strings.NewReader(`{"client_id":"delete-1","expected_revision":1,"type":"feature.delete","payload":{"feature_id":"feature-1"}}`),
 	).WithContext(requestContext)
 	response = httptest.NewRecorder()
@@ -361,12 +361,12 @@ func TestCommandEnvelopeIsValidatedBeforeDispatch(t *testing.T) {
 	}
 
 	systemContext := application.WithTrustedPrincipal(
-		context.Background(), "workspace-1", delivery.Actor{ID: "deck", Kind: delivery.ActorSystem},
+		context.Background(), "tenant-1", delivery.Actor{ID: "deck", Kind: delivery.ActorSystem},
 		application.PermissionDeploymentRecord,
 	)
 	request = httptest.NewRequest(
 		http.MethodPost,
-		"/api/v1/workspaces/workspace-1/delivery-runs/missing/commands",
+		"/api/v1/tenants/tenant-1/delivery-runs/missing/commands",
 		strings.NewReader(`{"client_id":"release-reissue-1","expected_revision":72,"type":"release.reissue","payload":{"release_id":"REL-001"}}`),
 	).WithContext(systemContext)
 	response = httptest.NewRecorder()

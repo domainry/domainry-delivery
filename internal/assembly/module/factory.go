@@ -76,13 +76,13 @@ func (binding *Binding) Descriptor() deliverysdk.Descriptor {
 	return deliverysdk.NewDescriptor(deliverysdk.DeploymentModeModule, binding.runtimeID, presentation.SupportedLocales)
 }
 
-func (binding *Binding) Session(ctx context.Context, workspaceID string) (deliverysdk.Session, error) {
-	value, err := binding.service.Session(ctx, workspaceID)
+func (binding *Binding) Session(ctx context.Context, tenantID string) (deliverysdk.Session, error) {
+	value, err := binding.service.Session(ctx, tenantID)
 	return convert[deliverysdk.Session](ctx, value, err)
 }
 
-func (binding *Binding) ListProducts(ctx context.Context, workspaceID string) ([]deliverysdk.ProductProjection, error) {
-	values, err := binding.service.ListProducts(ctx, workspaceID)
+func (binding *Binding) ListProducts(ctx context.Context, tenantID string) ([]deliverysdk.ProductProjection, error) {
+	values, err := binding.service.ListProducts(ctx, tenantID)
 	if err != nil {
 		return nil, toSDKError(ctx, err)
 	}
@@ -93,37 +93,37 @@ func (binding *Binding) ListProducts(ctx context.Context, workspaceID string) ([
 	return convert[[]deliverysdk.ProductProjection](ctx, projections, nil)
 }
 
-func (binding *Binding) GetProduct(ctx context.Context, workspaceID, productID string) (deliverysdk.ProductProjection, error) {
-	value, err := binding.service.GetProduct(ctx, workspaceID, productID)
+func (binding *Binding) GetProduct(ctx context.Context, tenantID, productID string) (deliverysdk.ProductProjection, error) {
+	value, err := binding.service.GetProduct(ctx, tenantID, productID)
 	if err != nil {
 		return deliverysdk.ProductProjection{}, toSDKError(ctx, err)
 	}
 	return convert[deliverysdk.ProductProjection](ctx, product.ProductProjectionFor(value), nil)
 }
 
-func (binding *Binding) ProductAgentContext(ctx context.Context, workspaceID, productID string) (deliverysdk.ProductAgentContext, error) {
-	value, err := binding.service.ProductAgentContext(ctx, workspaceID, productID)
+func (binding *Binding) ProductAgentContext(ctx context.Context, tenantID, productID string) (deliverysdk.ProductAgentContext, error) {
+	value, err := binding.service.ProductAgentContext(ctx, tenantID, productID)
 	return convert[deliverysdk.ProductAgentContext](ctx, value, err)
 }
 
-func (binding *Binding) DispatchProduct(ctx context.Context, workspaceID, productID string, command deliverysdk.Command) (deliverysdk.ProductProjection, error) {
+func (binding *Binding) DispatchProduct(ctx context.Context, tenantID, productID string, command deliverysdk.Command) (deliverysdk.ProductProjection, error) {
 	domainCommand, err := normalizedCommand(command)
 	if err != nil {
 		return deliverysdk.ProductProjection{}, toSDKError(ctx, err)
 	}
-	value, err := binding.service.DispatchProduct(ctx, workspaceID, productID, domainCommand)
+	value, err := binding.service.DispatchProduct(ctx, tenantID, productID, domainCommand)
 	if err != nil {
 		return deliverysdk.ProductProjection{}, toSDKError(ctx, err)
 	}
 	return convert[deliverysdk.ProductProjection](ctx, product.ProductProjectionFor(value), nil)
 }
 
-func (binding *Binding) StartDelivery(ctx context.Context, workspaceID, productID, deliveryRunID string, command deliverysdk.Command) (deliverysdk.DeliveryStartResult, error) {
+func (binding *Binding) StartDelivery(ctx context.Context, tenantID, productID, deliveryRunID string, command deliverysdk.Command) (deliverysdk.DeliveryStartResult, error) {
 	domainCommand, err := normalizedCommand(command)
 	if err != nil {
 		return deliverysdk.DeliveryStartResult{}, toSDKError(ctx, err)
 	}
-	productState, run, err := binding.service.StartDelivery(ctx, workspaceID, productID, deliveryRunID, domainCommand)
+	productState, run, err := binding.service.StartDelivery(ctx, tenantID, productID, deliveryRunID, domainCommand)
 	if err != nil {
 		return deliverysdk.DeliveryStartResult{}, toSDKError(ctx, err)
 	}
@@ -133,8 +133,8 @@ func (binding *Binding) StartDelivery(ctx context.Context, workspaceID, productI
 	}{Product: product.ProductProjectionFor(productState), DeliveryRun: presentation.ProjectionForLocale(run, deliverysdk.LocaleFromContext(ctx))}, nil)
 }
 
-func (binding *Binding) ListDeliveryRuns(ctx context.Context, workspaceID, productID string) ([]deliverysdk.DeliveryRunProjection, error) {
-	values, err := binding.service.ListDeliveryRuns(ctx, workspaceID, productID)
+func (binding *Binding) ListDeliveryRuns(ctx context.Context, tenantID, productID string) ([]deliverysdk.DeliveryRunProjection, error) {
+	values, err := binding.service.ListDeliveryRuns(ctx, tenantID, productID)
 	if err != nil {
 		return nil, toSDKError(ctx, err)
 	}
@@ -145,25 +145,25 @@ func (binding *Binding) ListDeliveryRuns(ctx context.Context, workspaceID, produ
 	return convert[[]deliverysdk.DeliveryRunProjection](ctx, projections, nil)
 }
 
-func (binding *Binding) GetDeliveryRun(ctx context.Context, workspaceID, deliveryRunID string) (deliverysdk.DeliveryRunProjection, error) {
-	value, err := binding.service.Get(ctx, workspaceID, deliveryRunID)
+func (binding *Binding) GetDeliveryRun(ctx context.Context, tenantID, deliveryRunID string) (deliverysdk.DeliveryRunProjection, error) {
+	value, err := binding.service.Get(ctx, tenantID, deliveryRunID)
 	if err != nil {
 		return deliverysdk.DeliveryRunProjection{}, toSDKError(ctx, err)
 	}
 	return convert[deliverysdk.DeliveryRunProjection](ctx, presentation.ProjectionForLocale(value, deliverysdk.LocaleFromContext(ctx)), nil)
 }
 
-func (binding *Binding) DeliveryRunAgentContext(ctx context.Context, workspaceID, deliveryRunID string) (deliverysdk.DeliveryRunAgentContext, error) {
-	value, err := binding.service.AgentContext(ctx, workspaceID, deliveryRunID)
+func (binding *Binding) DeliveryRunAgentContext(ctx context.Context, tenantID, deliveryRunID string) (deliverysdk.DeliveryRunAgentContext, error) {
+	value, err := binding.service.AgentContext(ctx, tenantID, deliveryRunID)
 	return convert[deliverysdk.DeliveryRunAgentContext](ctx, value, err)
 }
 
-func (binding *Binding) DispatchDeliveryRun(ctx context.Context, workspaceID, deliveryRunID string, command deliverysdk.Command) (deliverysdk.DeliveryRunProjection, error) {
+func (binding *Binding) DispatchDeliveryRun(ctx context.Context, tenantID, deliveryRunID string, command deliverysdk.Command) (deliverysdk.DeliveryRunProjection, error) {
 	domainCommand, err := normalizedCommand(command)
 	if err != nil {
 		return deliverysdk.DeliveryRunProjection{}, toSDKError(ctx, err)
 	}
-	value, err := binding.service.Dispatch(ctx, workspaceID, deliveryRunID, domainCommand)
+	value, err := binding.service.Dispatch(ctx, tenantID, deliveryRunID, domainCommand)
 	if err != nil {
 		return deliverysdk.DeliveryRunProjection{}, toSDKError(ctx, err)
 	}

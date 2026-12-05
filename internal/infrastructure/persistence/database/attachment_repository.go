@@ -10,8 +10,8 @@ import (
 	ormquery "github.com/domainry/domainry-orm/query"
 )
 
-func (store *Store) PutAttachment(ctx context.Context, workspaceID, productID, featureID string, metadata attachment.Metadata) (attachment.Metadata, error) {
-	previous, err := store.GetAttachment(ctx, workspaceID, productID, featureID, metadata.ID)
+func (store *Store) PutAttachment(ctx context.Context, tenantID, productID, featureID string, metadata attachment.Metadata) (attachment.Metadata, error) {
+	previous, err := store.GetAttachment(ctx, tenantID, productID, featureID, metadata.ID)
 	if err == nil {
 		if previous.Filename == metadata.Filename && previous.SHA256 == metadata.SHA256 && previous.CreatedBy == metadata.CreatedBy && previous.DeviceID == metadata.DeviceID {
 			return previous, nil
@@ -22,14 +22,14 @@ func (store *Store) PutAttachment(ctx context.Context, workspaceID, productID, f
 	if !errors.As(err, &domainError) || domainError.Code != "not_found" {
 		return attachment.Metadata{}, err
 	}
-	statement, arguments, err := ormquery.NewWorkspaceInsertBuilder(store.renderer, TableFeatureAttachments, workspaceID).
+	statement, arguments, err := ormquery.NewTenantInsertBuilder(store.renderer, TableFeatureAttachments, tenantID).
 		Columns("product_id", "feature_id", "attachment_id", "filename", "content_type", "bytes", "sha256", "content_ref", "active", "revision", "remove_client_id", "remove_device_id", "created_by", "device_id", "created_at").
 		Values(productID, featureID, metadata.ID, metadata.Filename, metadata.ContentType, metadata.Bytes, metadata.SHA256, metadata.ContentRef, metadata.Active, metadata.Revision, metadata.RemoveClientID, metadata.RemoveDeviceID, metadata.CreatedBy, metadata.DeviceID, metadata.CreatedAt).Build()
 	if err != nil {
 		return attachment.Metadata{}, storageError(err)
 	}
 	if _, err := store.db.ExecContext(ctx, statement, arguments...); err != nil {
-		previous, lookupErr := store.GetAttachment(ctx, workspaceID, productID, featureID, metadata.ID)
+		previous, lookupErr := store.GetAttachment(ctx, tenantID, productID, featureID, metadata.ID)
 		if lookupErr == nil && previous.Filename == metadata.Filename && previous.SHA256 == metadata.SHA256 && previous.CreatedBy == metadata.CreatedBy && previous.DeviceID == metadata.DeviceID {
 			return previous, nil
 		}
@@ -38,8 +38,8 @@ func (store *Store) PutAttachment(ctx context.Context, workspaceID, productID, f
 	return metadata, nil
 }
 
-func (store *Store) GetAttachment(ctx context.Context, workspaceID, productID, featureID, attachmentID string) (attachment.Metadata, error) {
-	statement, arguments, err := ormquery.NewWorkspaceSelectBuilder(store.renderer, TableFeatureAttachments, workspaceID).
+func (store *Store) GetAttachment(ctx context.Context, tenantID, productID, featureID, attachmentID string) (attachment.Metadata, error) {
+	statement, arguments, err := ormquery.NewTenantSelectBuilder(store.renderer, TableFeatureAttachments, tenantID).
 		Columns("attachment_id", "filename", "content_type", "bytes", "sha256", "content_ref", "active", "revision", "remove_client_id", "remove_device_id", "created_by", "device_id", "created_at").
 		Where(ormquery.And(ormquery.Equal("product_id", productID), ormquery.Equal("feature_id", featureID), ormquery.Equal("attachment_id", attachmentID))).Build()
 	if err != nil {
@@ -55,8 +55,8 @@ func (store *Store) GetAttachment(ctx context.Context, workspaceID, productID, f
 	return metadata, nil
 }
 
-func (store *Store) ListAttachments(ctx context.Context, workspaceID, productID, featureID string) ([]attachment.Metadata, error) {
-	statement, arguments, err := ormquery.NewWorkspaceSelectBuilder(store.renderer, TableFeatureAttachments, workspaceID).
+func (store *Store) ListAttachments(ctx context.Context, tenantID, productID, featureID string) ([]attachment.Metadata, error) {
+	statement, arguments, err := ormquery.NewTenantSelectBuilder(store.renderer, TableFeatureAttachments, tenantID).
 		Columns("attachment_id", "filename", "content_type", "bytes", "sha256", "content_ref", "active", "revision", "remove_client_id", "remove_device_id", "created_by", "device_id", "created_at").
 		Where(ormquery.And(ormquery.Equal("product_id", productID), ormquery.Equal("feature_id", featureID), ormquery.Equal("active", true))).
 		OrderBy(ormquery.Ascending("created_at"), ormquery.Ascending("attachment_id")).Build()
@@ -82,8 +82,8 @@ func (store *Store) ListAttachments(ctx context.Context, workspaceID, productID,
 	return result, nil
 }
 
-func (store *Store) RemoveAttachment(ctx context.Context, workspaceID, productID, featureID, attachmentID, clientID, deviceID string, expectedRevision uint64) (attachment.Metadata, error) {
-	statement, arguments, err := ormquery.NewWorkspaceUpdateBuilder(store.renderer, TableFeatureAttachments, workspaceID).
+func (store *Store) RemoveAttachment(ctx context.Context, tenantID, productID, featureID, attachmentID, clientID, deviceID string, expectedRevision uint64) (attachment.Metadata, error) {
+	statement, arguments, err := ormquery.NewTenantUpdateBuilder(store.renderer, TableFeatureAttachments, tenantID).
 		Set("active", false).Set("revision", expectedRevision+1).Set("remove_client_id", clientID).Set("remove_device_id", deviceID).
 		Where(ormquery.And(ormquery.Equal("product_id", productID), ormquery.Equal("feature_id", featureID), ormquery.Equal("attachment_id", attachmentID), ormquery.Equal("revision", expectedRevision), ormquery.Equal("active", true))).Build()
 	if err != nil {
@@ -97,7 +97,7 @@ func (store *Store) RemoveAttachment(ctx context.Context, workspaceID, productID
 	if err != nil {
 		return attachment.Metadata{}, storageError(err)
 	}
-	metadata, err := store.GetAttachment(ctx, workspaceID, productID, featureID, attachmentID)
+	metadata, err := store.GetAttachment(ctx, tenantID, productID, featureID, attachmentID)
 	if err != nil {
 		return attachment.Metadata{}, err
 	}

@@ -47,7 +47,7 @@ func TestS3StoreKeepsOriginalBytesPrivate(t *testing.T) {
 	content := []byte("original attachment bytes")
 	digest := sha256.Sum256(content)
 	request := attachmentdomain.PutRequest{
-		WorkspaceID: "workspace-1", ObjectKey: "20260925/attachment-123-original.txt", ContentType: "text/plain",
+		TenantID: "tenant-1", ObjectKey: "20260925/attachment-123-original.txt", ContentType: "text/plain",
 		Content: content, ContentSHA256: hex.EncodeToString(digest[:]), IdempotencyKey: "upload-1",
 	}
 	stored, err := store.Put(context.Background(), request)
@@ -60,14 +60,14 @@ func TestS3StoreKeepsOriginalBytesPrivate(t *testing.T) {
 	if aws.ToString(client.put.Bucket) != "verdent-image" || aws.ToString(client.put.Key) != stored.ContentRef || client.put.ServerSideEncryption != types.ServerSideEncryptionAes256 {
 		t.Fatalf("S3 write parameters = %+v", client.put)
 	}
-	if client.put.Metadata["content-sha256"] != request.ContentSHA256 || client.put.Metadata["workspace-sha256"] != identityDigest(request.WorkspaceID) {
+	if client.put.Metadata["content-sha256"] != request.ContentSHA256 || client.put.Metadata["tenant-sha256"] != identityDigest(request.TenantID) {
 		t.Fatalf("S3 object metadata = %+v", client.put.Metadata)
 	}
-	got, err := store.Get(context.Background(), request.WorkspaceID, stored.ContentRef)
+	got, err := store.Get(context.Background(), request.TenantID, stored.ContentRef)
 	if err != nil || !bytes.Equal(got, content) {
 		t.Fatalf("read original bytes: got=%q err=%v", got, err)
 	}
-	_, err = store.Get(context.Background(), request.WorkspaceID, "other-prefix/20260925/attachment-123-original.txt")
+	_, err = store.Get(context.Background(), request.TenantID, "other-prefix/20260925/attachment-123-original.txt")
 	if !errors.Is(err, attachmentdomain.ErrContentNotFound) {
 		t.Fatalf("other prefix lookup error = %v", err)
 	}

@@ -131,7 +131,7 @@ func TestExistingSourceProductSkipsEngineeringInitialization(t *testing.T) {
 		"decisions":   []any{},
 	}
 	raw, _ := json.Marshal(payload)
-	product, err := delivery.NewProduct("workspace-1", "product-existing", delivery.Command{
+	product, err := delivery.NewProduct("tenant-1", "product-existing", delivery.Command{
 		Actor: human("product-owner"), Type: "product.create", Payload: raw,
 	}, time.Now().UTC())
 	if err != nil {
@@ -504,7 +504,7 @@ func TestFeatureInstallRequiresExactRunReleaseAndSystemActor(t *testing.T) {
 	unit.ImplementationStatus = deliveryrun.DeliveryGatePassed
 	unit.VerificationStatus = deliveryrun.DeliveryGatePassed
 	unit.VerificationEvidence = backendGuideEvidence("delivery_unit.verify")
-	unit.VerificationEvidence.WorkspaceID = run.WorkspaceID
+	unit.VerificationEvidence.TenantID = run.TenantID
 	unit.VerificationEvidence.ProductID = run.Product.ID
 	unit.VerificationEvidence.FeatureRevision = run.Feature.Source.FeatureRevision
 	unit.VerificationEvidence.RepositoryIdentity = "github.com/domainry/product-fixture"
@@ -658,7 +658,7 @@ func backendGuideEvidence(command string) *deliveryrun.BackendGuideEvidence {
 	evidence.NoGoWork = true
 	evidence.NoCompilerBuilder = true
 	evidence.NoGeneratedRuntimeContract = true
-	evidence.AuthWorkspacePermission = true
+	evidence.AuthTenantPermission = true
 	evidence.DataAuditPersistence = true
 	evidence.EmptyDatabaseInitPassed = true
 	evidence.SameModelRestartPassed = true
@@ -801,7 +801,7 @@ func newQueuedProduct(t *testing.T) delivery.Product {
 		"decisions":   []any{},
 	}
 	raw, _ := json.Marshal(payload)
-	product, err := delivery.NewProduct("workspace-1", "product-booking", delivery.Command{
+	product, err := delivery.NewProduct("tenant-1", "product-booking", delivery.Command{
 		Actor: human("product-owner"), Type: "product.create", Payload: raw,
 	}, time.Now().UTC())
 	if err != nil {

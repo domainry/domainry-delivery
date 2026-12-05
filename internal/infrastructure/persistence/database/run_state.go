@@ -15,10 +15,10 @@ import (
 	"github.com/domainry/domainry-orm/sqlhost"
 )
 
-func loadRunState(ctx context.Context, database sqlhost.DBTX, renderer sqlRenderer, workspaceID, runID string) (deliveryrun.DeliveryRun, error) {
-	statement, arguments, err := ormquery.NewWorkspaceSelectBuilder(renderer, TableRuns, workspaceID).
+func loadRunState(ctx context.Context, database sqlhost.DBTX, renderer sqlRenderer, tenantID, runID string) (deliveryrun.DeliveryRun, error) {
+	statement, arguments, err := ormquery.NewTenantSelectBuilder(renderer, TableRuns, tenantID).
 		Columns(
-			"run_id", "workspace_id", "mode", "source_revision", "source_ref", "name", "code", "goal", "target_date", "stage", "revision", "product_snapshot_json",
+			"run_id", "tenant_id", "mode", "source_revision", "source_ref", "name", "code", "goal", "target_date", "stage", "revision", "product_snapshot_json",
 			"feature_snapshot_json", "members_json", "active_delivery_unit_id", "executable_revision_json", "acceptance_review_json", "created_at", "updated_at",
 		).
 		Where(ormquery.Equal("run_id", runID)).
@@ -30,7 +30,7 @@ func loadRunState(ctx context.Context, database sqlhost.DBTX, renderer sqlRender
 	var productJSON, featureJSON, membersJSON, executableJSON, acceptanceJSON []byte
 	var createdAt, updatedAt int64
 	err = database.QueryRowContext(ctx, statement, arguments...).Scan(
-		&run.ID, &run.WorkspaceID, &run.Mode, &run.SourceRevision, &run.SourceRef, &run.Name, &run.Code, &run.Goal, &run.TargetDate, &run.Stage, &run.Revision,
+		&run.ID, &run.TenantID, &run.Mode, &run.SourceRevision, &run.SourceRef, &run.Name, &run.Code, &run.Goal, &run.TargetDate, &run.Stage, &run.Revision,
 		&productJSON, &featureJSON, &membersJSON, &run.ActiveDeliveryUnitID, &executableJSON, &acceptanceJSON, &createdAt, &updatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -62,30 +62,30 @@ func loadRunState(ctx context.Context, database sqlhost.DBTX, renderer sqlRender
 	}
 	run.CreatedAt = time.UnixMilli(createdAt).UTC()
 	run.UpdatedAt = time.UnixMilli(updatedAt).UTC()
-	if run.DeliveryUnits, err = loadRunComponents[deliveryrun.DeliveryUnit](ctx, database, renderer, TableDeliveryUnits, workspaceID, runID); err != nil {
+	if run.DeliveryUnits, err = loadRunComponents[deliveryrun.DeliveryUnit](ctx, database, renderer, TableDeliveryUnits, tenantID, runID); err != nil {
 		return deliveryrun.DeliveryRun{}, err
 	}
-	if run.TestCases, err = loadRunComponents[deliveryrun.TestCase](ctx, database, renderer, TableTestCases, workspaceID, runID); err != nil {
+	if run.TestCases, err = loadRunComponents[deliveryrun.TestCase](ctx, database, renderer, TableTestCases, tenantID, runID); err != nil {
 		return deliveryrun.DeliveryRun{}, err
 	}
-	if run.QualityRuns, err = loadRunComponents[deliveryrun.QualityRun](ctx, database, renderer, TableQualityRuns, workspaceID, runID); err != nil {
+	if run.QualityRuns, err = loadRunComponents[deliveryrun.QualityRun](ctx, database, renderer, TableQualityRuns, tenantID, runID); err != nil {
 		return deliveryrun.DeliveryRun{}, err
 	}
-	if run.ReleaseChecks, err = loadRunComponents[deliveryrun.ReleaseCheck](ctx, database, renderer, TableReleaseChecks, workspaceID, runID); err != nil {
+	if run.ReleaseChecks, err = loadRunComponents[deliveryrun.ReleaseCheck](ctx, database, renderer, TableReleaseChecks, tenantID, runID); err != nil {
 		return deliveryrun.DeliveryRun{}, err
 	}
-	if run.Releases, err = loadRunComponents[deliveryrun.Release](ctx, database, renderer, TableReleases, workspaceID, runID); err != nil {
+	if run.Releases, err = loadRunComponents[deliveryrun.Release](ctx, database, renderer, TableReleases, tenantID, runID); err != nil {
 		return deliveryrun.DeliveryRun{}, err
 	}
-	if run.Activity, err = loadRunComponents[deliveryrun.ActivityEvent](ctx, database, renderer, TableActivity, workspaceID, runID); err != nil {
+	if run.Activity, err = loadRunComponents[deliveryrun.ActivityEvent](ctx, database, renderer, TableActivity, tenantID, runID); err != nil {
 		return deliveryrun.DeliveryRun{}, err
 	}
 	return run, nil
 }
 
-func loadRunComponents[T any](ctx context.Context, database sqlhost.DBTX, renderer sqlRenderer, table, workspaceID, runID string) ([]T, error) {
+func loadRunComponents[T any](ctx context.Context, database sqlhost.DBTX, renderer sqlRenderer, table, tenantID, runID string) ([]T, error) {
 	return loadJSONRows[T](ctx, database,
-		ormquery.NewWorkspaceSelectBuilder(renderer, table, workspaceID).
+		ormquery.NewTenantSelectBuilder(renderer, table, tenantID).
 			Columns("value_json").
 			Where(ormquery.Equal("run_id", runID)).
 			OrderBy(ormquery.Ascending("ordinal")),
@@ -97,7 +97,7 @@ func (store *Store) insertRunState(ctx context.Context, transaction sqlhost.DBTX
 	if err != nil {
 		return err
 	}
-	statement, arguments, err := ormquery.NewWorkspaceInsertBuilder(store.renderer, TableRuns, run.WorkspaceID).
+	statement, arguments, err := ormquery.NewTenantInsertBuilder(store.renderer, TableRuns, run.TenantID).
 		Columns(
 			"run_id", "product_id", "mode", "source_revision", "source_ref", "name", "code", "goal", "target_date", "stage", "revision",
 			"product_snapshot_json", "feature_snapshot_json", "members_json", "active_delivery_unit_id",
@@ -123,7 +123,7 @@ func (store *Store) updateRunState(ctx context.Context, transaction sqlhost.DBTX
 	if err != nil {
 		return err
 	}
-	statement, arguments, err := ormquery.NewWorkspaceUpdateBuilder(store.renderer, TableRuns, run.WorkspaceID).
+	statement, arguments, err := ormquery.NewTenantUpdateBuilder(store.renderer, TableRuns, run.TenantID).
 		Set("product_id", run.Product.ID).
 		Set("mode", run.Mode).
 		Set("source_revision", run.SourceRevision).
@@ -188,22 +188,22 @@ func marshalRunHeader(run deliveryrun.DeliveryRun) ([]byte, []byte, []byte, []by
 }
 
 func (store *Store) persistRunRelations(ctx context.Context, transaction sqlhost.DBTX, run deliveryrun.DeliveryRun) error {
-	if err := store.persistMutableRunComponents(ctx, transaction, TableDeliveryUnits, "unit_id", run.WorkspaceID, run.ID, len(run.DeliveryUnits), func(index int) (string, any) { return run.DeliveryUnits[index].ID, run.DeliveryUnits[index] }); err != nil {
+	if err := store.persistMutableRunComponents(ctx, transaction, TableDeliveryUnits, "unit_id", run.TenantID, run.ID, len(run.DeliveryUnits), func(index int) (string, any) { return run.DeliveryUnits[index].ID, run.DeliveryUnits[index] }); err != nil {
 		return err
 	}
-	if err := store.persistImmutableRunComponents(ctx, transaction, TableTestCases, "test_case_id", run.WorkspaceID, run.ID, len(run.TestCases), func(index int) (string, any) { return run.TestCases[index].ID, run.TestCases[index] }); err != nil {
+	if err := store.persistImmutableRunComponents(ctx, transaction, TableTestCases, "test_case_id", run.TenantID, run.ID, len(run.TestCases), func(index int) (string, any) { return run.TestCases[index].ID, run.TestCases[index] }); err != nil {
 		return err
 	}
-	if err := store.persistImmutableRunComponents(ctx, transaction, TableQualityRuns, "quality_run_id", run.WorkspaceID, run.ID, len(run.QualityRuns), func(index int) (string, any) { return run.QualityRuns[index].ID, run.QualityRuns[index] }); err != nil {
+	if err := store.persistImmutableRunComponents(ctx, transaction, TableQualityRuns, "quality_run_id", run.TenantID, run.ID, len(run.QualityRuns), func(index int) (string, any) { return run.QualityRuns[index].ID, run.QualityRuns[index] }); err != nil {
 		return err
 	}
-	if err := store.replaceRunComponents(ctx, transaction, TableReleaseChecks, "check_id", run.WorkspaceID, run.ID, len(run.ReleaseChecks), func(index int) (string, any) { return run.ReleaseChecks[index].ID, run.ReleaseChecks[index] }); err != nil {
+	if err := store.replaceRunComponents(ctx, transaction, TableReleaseChecks, "check_id", run.TenantID, run.ID, len(run.ReleaseChecks), func(index int) (string, any) { return run.ReleaseChecks[index].ID, run.ReleaseChecks[index] }); err != nil {
 		return err
 	}
 	if err := store.persistReleases(ctx, transaction, run); err != nil {
 		return err
 	}
-	return store.persistImmutableRunComponents(ctx, transaction, TableActivity, "event_id", run.WorkspaceID, run.ID, len(run.Activity), func(index int) (string, any) { return run.Activity[index].ID, run.Activity[index] })
+	return store.persistImmutableRunComponents(ctx, transaction, TableActivity, "event_id", run.TenantID, run.ID, len(run.Activity), func(index int) (string, any) { return run.Activity[index].ID, run.Activity[index] })
 }
 
 func (store *Store) persistReleases(ctx context.Context, transaction sqlhost.DBTX, run deliveryrun.DeliveryRun) error {
@@ -212,10 +212,10 @@ func (store *Store) persistReleases(ctx context.Context, transaction sqlhost.DBT
 		if err != nil {
 			return storageError(err)
 		}
-		insert := ormquery.NewWorkspaceInsertBuilder(store.renderer, TableReleases, run.WorkspaceID).
+		insert := ormquery.NewTenantInsertBuilder(store.renderer, TableReleases, run.TenantID).
 			Columns("run_id", "release_id", "ordinal", "status", "artifacts_complete", "created_at", "status_at", "value_json").
 			Values(run.ID, release.ID, ordinal, release.Status, releaseArtifactsComplete(release), release.CreatedAt.UnixMilli(), releaseStatusAt(release).UnixMilli(), raw)
-		insert, err = store.profile.ApplyUpsert(insert, []string{"workspace_id", "run_id", "release_id"},
+		insert, err = store.profile.ApplyUpsert(insert, []string{"tenant_id", "run_id", "release_id"},
 			ormquery.AssignExpression("ordinal", ormquery.InsertedValue("ordinal")),
 			ormquery.AssignExpression("status", ormquery.InsertedValue("status")),
 			ormquery.AssignExpression("artifacts_complete", ormquery.InsertedValue("artifacts_complete")),
@@ -234,7 +234,7 @@ func (store *Store) persistReleases(ctx context.Context, transaction sqlhost.DBT
 			return storageError(err)
 		}
 		for _, attempt := range release.DeploymentAttempts {
-			if err := store.persistReleaseAttempt(ctx, transaction, run.WorkspaceID, run.ID, release.ID, attempt); err != nil {
+			if err := store.persistReleaseAttempt(ctx, transaction, run.TenantID, run.ID, release.ID, attempt); err != nil {
 				return err
 			}
 		}
@@ -242,15 +242,15 @@ func (store *Store) persistReleases(ctx context.Context, transaction sqlhost.DBT
 	return nil
 }
 
-func (store *Store) persistReleaseAttempt(ctx context.Context, transaction sqlhost.DBTX, workspaceID, runID, releaseID string, attempt deliveryrun.DeploymentAttempt) error {
+func (store *Store) persistReleaseAttempt(ctx context.Context, transaction sqlhost.DBTX, tenantID, runID, releaseID string, attempt deliveryrun.DeploymentAttempt) error {
 	var resolvedAt any
 	if attempt.ResolvedAt != nil {
 		resolvedAt = attempt.ResolvedAt.UnixMilli()
 	}
-	insert := ormquery.NewWorkspaceInsertBuilder(store.renderer, TableReleaseAttempts, workspaceID).
+	insert := ormquery.NewTenantInsertBuilder(store.renderer, TableReleaseAttempts, tenantID).
 		Columns("run_id", "release_id", "attempt_id", "outcome", "started_at", "resolved_at").
 		Values(runID, releaseID, attempt.ID, attempt.Outcome, attempt.StartedAt.UnixMilli(), resolvedAt)
-	insert, err := store.profile.ApplyUpsert(insert, []string{"workspace_id", "run_id", "release_id", "attempt_id"},
+	insert, err := store.profile.ApplyUpsert(insert, []string{"tenant_id", "run_id", "release_id", "attempt_id"},
 		ormquery.AssignExpression("outcome", ormquery.InsertedValue("outcome")),
 		ormquery.AssignExpression("started_at", ormquery.InsertedValue("started_at")),
 		ormquery.AssignExpression("resolved_at", ormquery.InsertedValue("resolved_at")),
@@ -295,17 +295,17 @@ func releaseStatusAt(release deliveryrun.Release) time.Time {
 
 type componentAt func(int) (string, any)
 
-func (store *Store) persistImmutableRunComponents(ctx context.Context, transaction sqlhost.DBTX, table, idColumn, workspaceID, runID string, count int, at componentAt) error {
+func (store *Store) persistImmutableRunComponents(ctx context.Context, transaction sqlhost.DBTX, table, idColumn, tenantID, runID string, count int, at componentAt) error {
 	for ordinal := 0; ordinal < count; ordinal++ {
 		id, value := at(ordinal)
 		raw, err := utcjson.Marshal(value)
 		if err != nil {
 			return storageError(err)
 		}
-		statement, arguments, err := ormquery.NewWorkspaceInsertBuilder(store.renderer, table, workspaceID).
+		statement, arguments, err := ormquery.NewTenantInsertBuilder(store.renderer, table, tenantID).
 			Columns("run_id", idColumn, "ordinal", "value_json").
 			Values(runID, id, ordinal, raw).
-			OnConflictDoNothing("workspace_id", "run_id", idColumn).
+			OnConflictDoNothing("tenant_id", "run_id", idColumn).
 			Build()
 		if err != nil {
 			return storageError(err)
@@ -317,17 +317,17 @@ func (store *Store) persistImmutableRunComponents(ctx context.Context, transacti
 	return nil
 }
 
-func (store *Store) persistMutableRunComponents(ctx context.Context, transaction sqlhost.DBTX, table, idColumn, workspaceID, runID string, count int, at componentAt) error {
+func (store *Store) persistMutableRunComponents(ctx context.Context, transaction sqlhost.DBTX, table, idColumn, tenantID, runID string, count int, at componentAt) error {
 	for ordinal := 0; ordinal < count; ordinal++ {
 		id, value := at(ordinal)
 		raw, err := utcjson.Marshal(value)
 		if err != nil {
 			return storageError(err)
 		}
-		insert := ormquery.NewWorkspaceInsertBuilder(store.renderer, table, workspaceID).
+		insert := ormquery.NewTenantInsertBuilder(store.renderer, table, tenantID).
 			Columns("run_id", idColumn, "ordinal", "value_json").
 			Values(runID, id, ordinal, raw)
-		insert, err = store.profile.ApplyUpsert(insert, []string{"workspace_id", "run_id", idColumn},
+		insert, err = store.profile.ApplyUpsert(insert, []string{"tenant_id", "run_id", idColumn},
 			ormquery.AssignExpression("ordinal", ormquery.InsertedValue("ordinal")),
 			ormquery.AssignExpression("value_json", ormquery.InsertedValue("value_json")),
 		)
@@ -345,8 +345,8 @@ func (store *Store) persistMutableRunComponents(ctx context.Context, transaction
 	return nil
 }
 
-func (store *Store) replaceRunComponents(ctx context.Context, transaction sqlhost.DBTX, table, idColumn, workspaceID, runID string, count int, at componentAt) error {
-	statement, arguments, err := ormquery.NewWorkspaceDeleteBuilder(store.renderer, table, workspaceID).
+func (store *Store) replaceRunComponents(ctx context.Context, transaction sqlhost.DBTX, table, idColumn, tenantID, runID string, count int, at componentAt) error {
+	statement, arguments, err := ormquery.NewTenantDeleteBuilder(store.renderer, table, tenantID).
 		Where(ormquery.Equal("run_id", runID)).
 		Build()
 	if err != nil {
@@ -355,5 +355,5 @@ func (store *Store) replaceRunComponents(ctx context.Context, transaction sqlhos
 	if _, err := transaction.ExecContext(ctx, statement, arguments...); err != nil {
 		return storageError(err)
 	}
-	return store.persistMutableRunComponents(ctx, transaction, table, idColumn, workspaceID, runID, count, at)
+	return store.persistMutableRunComponents(ctx, transaction, table, idColumn, tenantID, runID, count, at)
 }

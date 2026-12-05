@@ -45,7 +45,7 @@ func (store *Store) DeliveryTraceDetail(ctx context.Context, request monitoringc
 	if request.ContentReference != monitoringmodel.DeliveryCommandContentReference(request.OwnerExecutionID) {
 		return monitoringcontract.TraceDetail{}, deliveryTraceDetailError(monitoringcontract.TraceDetailErrorNotFound, nil)
 	}
-	record, err := store.deliveryTraceOperation(ctx, principal.WorkspaceID, request.OwnerExecutionID)
+	record, err := store.deliveryTraceOperation(ctx, principal.TenantID, request.OwnerExecutionID)
 	if err == sql.ErrNoRows {
 		return monitoringcontract.TraceDetail{}, deliveryTraceDetailError(monitoringcontract.TraceDetailErrorNotFound, nil)
 	}
@@ -85,8 +85,8 @@ func (store *Store) DeliveryTraceDetail(ctx context.Context, request monitoringc
 	}, nil
 }
 
-func (store *Store) deliveryTraceOperation(ctx context.Context, workspaceID, operationID string) (deliveryTraceOperation, error) {
-	statement, arguments, err := ormquery.NewWorkspaceSelectBuilder(store.renderer, sharedoperation.TableName, workspaceID).
+func (store *Store) deliveryTraceOperation(ctx context.Context, tenantID, operationID string) (deliveryTraceOperation, error) {
+	statement, arguments, err := ormquery.NewTenantSelectBuilder(store.renderer, sharedoperation.TableName, tenantID).
 		Columns("kind", "action_key", "resource_type", "status", "error_code", "result_json", "created_at", "started_at", "finished_at", "updated_at").
 		Where(ormquery.And(ormquery.Equal("operation_id", operationID), ormquery.Equal("owner", operationOwner))).
 		Limit(1).
@@ -120,7 +120,7 @@ func deliveryTraceDetailSection(key, label string, value any) (monitoringcontrac
 	return monitoringcontract.TraceDetailSection{
 		Key: key, Label: label, MediaType: monitoringcontract.TraceDetailMediaTypeJSON, Content: payload,
 		PayloadSHA256: hex.EncodeToString(digest[:]), OriginalBytes: originalBytes, Truncated: truncated,
-		RedactionLabels: []string{"workspace_identity", "subject_identity", "resource_identity", "idempotency_identity", "request_payload", "result_payload", "audit_actor", "lease"},
+		RedactionLabels: []string{"tenant_identity", "subject_identity", "resource_identity", "idempotency_identity", "request_payload", "result_payload", "audit_actor", "lease"},
 	}, nil
 }
 

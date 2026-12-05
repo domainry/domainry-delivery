@@ -14,12 +14,12 @@ import (
 
 const productListReadConcurrency = 4
 
-func (store *Store) GetProduct(ctx context.Context, workspaceID, productID string) (productdomain.Product, error) {
-	return loadProductState(ctx, store.db, store.renderer, workspaceID, productID)
+func (store *Store) GetProduct(ctx context.Context, tenantID, productID string) (productdomain.Product, error) {
+	return loadProductState(ctx, store.db, store.renderer, tenantID, productID)
 }
 
-func (store *Store) ListProducts(ctx context.Context, workspaceID string) ([]productdomain.Product, error) {
-	statement, arguments, err := ormquery.NewWorkspaceSelectBuilder(store.renderer, TableProducts, workspaceID).
+func (store *Store) ListProducts(ctx context.Context, tenantID string) ([]productdomain.Product, error) {
+	statement, arguments, err := ormquery.NewTenantSelectBuilder(store.renderer, TableProducts, tenantID).
 		Columns("product_id").
 		OrderBy(ormquery.Descending("updated_at"), ormquery.Ascending("product_id")).
 		Build()
@@ -62,7 +62,7 @@ func (store *Store) ListProducts(ctx context.Context, workspaceID string) ([]pro
 			case <-readContext.Done():
 				return
 			}
-			product, loadErr := loadProductState(readContext, store.db, store.renderer, workspaceID, id)
+			product, loadErr := loadProductState(readContext, store.db, store.renderer, tenantID, id)
 			if loadErr != nil {
 				failureLock.Lock()
 				if firstFailure == nil {
@@ -84,17 +84,17 @@ func (store *Store) ListProducts(ctx context.Context, workspaceID string) ([]pro
 
 func (store *Store) CreateProduct(
 	ctx context.Context,
-	workspaceID string,
+	tenantID string,
 	productID string,
 	mutation application.Mutation,
 	expectedRevision uint64,
 	create func() (productdomain.Product, error),
 ) (productdomain.Product, error) {
 	return executeCommand(ctx, store, commandTarget{
-		workspaceID: workspaceID, resourceType: "product", resourceID: productID, operationKind: "product_command",
+		tenantID: tenantID, resourceType: "product", resourceID: productID, operationKind: "product_command",
 	}, mutation, func(transaction *sql.Tx) (productdomain.Product, error) {
 		var actualRevision uint64
-		statement, arguments, buildErr := ormquery.NewWorkspaceSelectBuilder(store.renderer, TableProducts, workspaceID).
+		statement, arguments, buildErr := ormquery.NewTenantSelectBuilder(store.renderer, TableProducts, tenantID).
 			Columns("revision").
 			Where(ormquery.Equal("product_id", productID)).
 			Build()
@@ -115,7 +115,7 @@ func (store *Store) CreateProduct(
 		if err != nil {
 			return productdomain.Product{}, err
 		}
-		if err := store.ensureActiveProductCodeAvailable(ctx, transaction, workspaceID, productID, product.Code); err != nil {
+		if err := store.ensureActiveProductCodeAvailable(ctx, transaction, tenantID, productID, product.Code); err != nil {
 			return productdomain.Product{}, err
 		}
 		if err := store.insertProductState(ctx, transaction, product); err != nil {
@@ -127,16 +127,16 @@ func (store *Store) CreateProduct(
 
 func (store *Store) TransactProduct(
 	ctx context.Context,
-	workspaceID string,
+	tenantID string,
 	productID string,
 	mutation application.Mutation,
 	expectedRevision uint64,
 	mutate func(*productdomain.Product) error,
 ) (productdomain.Product, error) {
 	return executeCommand(ctx, store, commandTarget{
-		workspaceID: workspaceID, resourceType: "product", resourceID: productID, operationKind: "product_command",
+		tenantID: tenantID, resourceType: "product", resourceID: productID, operationKind: "product_command",
 	}, mutation, func(transaction *sql.Tx) (productdomain.Product, error) {
-		product, err := loadProductState(ctx, transaction, store.renderer, workspaceID, productID)
+		product, err := loadProductState(ctx, transaction, store.renderer, tenantID, productID)
 		if err != nil {
 			return productdomain.Product{}, err
 		}
@@ -148,7 +148,7 @@ func (store *Store) TransactProduct(
 			return productdomain.Product{}, err
 		}
 		if product.Status != productdomain.ProductArchived {
-			if err := store.ensureActiveProductCodeAvailable(ctx, transaction, workspaceID, productID, product.Code); err != nil {
+			if err := store.ensureActiveProductCodeAvailable(ctx, transaction, tenantID, productID, product.Code); err != nil {
 				return productdomain.Product{}, err
 			}
 		}
@@ -163,11 +163,11 @@ func (store *Store) TransactProduct(
 func (store *Store) ensureActiveProductCodeAvailable(
 	ctx context.Context,
 	transaction *sql.Tx,
-	workspaceID string,
+	tenantID string,
 	productID string,
 	code string,
 ) error {
-	statement, arguments, err := ormquery.NewWorkspaceSelectBuilder(store.renderer, TableProducts, workspaceID).
+	statement, arguments, err := ormquery.NewTenantSelectBuilder(store.renderer, TableProducts, tenantID).
 		Columns("product_id").
 		Where(ormquery.And(
 			ormquery.Equal("active_code", code),

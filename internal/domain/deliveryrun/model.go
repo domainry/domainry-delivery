@@ -46,7 +46,7 @@ const (
 
 type DeliveryRun struct {
 	ID                   string                     `json:"id"`
-	WorkspaceID          string                     `json:"workspace_id"`
+	TenantID             string                     `json:"tenant_id"`
 	Mode                 DeliveryMode               `json:"mode"`
 	SourceRevision       string                     `json:"source_revision,omitempty"`
 	SourceRef            string                     `json:"source_ref,omitempty"`

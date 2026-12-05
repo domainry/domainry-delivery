@@ -25,7 +25,7 @@ const (
 	commandFeatureDelivery                 = commanddomain.FeatureDeliveryStart
 )
 
-func NewProduct(workspaceID, productID string, command Command, now time.Time) (Product, error) {
+func NewProduct(tenantID, productID string, command Command, now time.Time) (Product, error) {
 	if command.Type != commandProductCreate {
 		return Product{}, Invalid("command_unknown")
 	}
@@ -53,7 +53,7 @@ func NewProduct(workspaceID, productID string, command Command, now time.Time) (
 		return Product{}, err
 	}
 	productID = strings.TrimSpace(productID)
-	workspaceID = strings.TrimSpace(workspaceID)
+	tenantID = strings.TrimSpace(tenantID)
 	payload.Name = strings.TrimSpace(payload.Name)
 	payload.Code = strings.TrimSpace(payload.Code)
 	payload.Goal = strings.TrimSpace(payload.Goal)
@@ -61,7 +61,7 @@ func NewProduct(workspaceID, productID string, command Command, now time.Time) (
 	payload.Engineering.SourceRevision = strings.TrimSpace(payload.Engineering.SourceRevision)
 	payload.Engineering.SourceRef = strings.TrimSpace(payload.Engineering.SourceRef)
 	payload.Definition = NormalizeProductDefinition(payload.Definition)
-	if workspaceID == "" || productID == "" || payload.Name == "" || payload.Code == "" || payload.Goal == "" || payload.Industry == "" {
+	if tenantID == "" || productID == "" || payload.Name == "" || payload.Code == "" || payload.Goal == "" || payload.Industry == "" {
 		return Product{}, Invalid("product_incomplete")
 	}
 	content := ProductRevisionContent{Story: payload.Story, Definition: payload.Definition, Decisions: payload.Decisions}
@@ -78,7 +78,7 @@ func NewProduct(workspaceID, productID string, command Command, now time.Time) (
 	}
 	return Product{
 		ID:                        productID,
-		WorkspaceID:               workspaceID,
+		TenantID:                  tenantID,
 		Name:                      payload.Name,
 		Code:                      payload.Code,
 		Goal:                      payload.Goal,

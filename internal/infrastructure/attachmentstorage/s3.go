@@ -149,9 +149,9 @@ func (store *Store) Put(ctx context.Context, request attachmentdomain.PutRequest
 		ContentLength: aws.Int64(int64(len(request.Content))), ContentType: aws.String(request.ContentType),
 		ServerSideEncryption: types.ServerSideEncryptionAes256,
 		Metadata: map[string]string{
-			"content-sha256":   request.ContentSHA256,
-			"idempotency-key":  hex.EncodeToString(idempotencyDigest[:]),
-			"workspace-sha256": identityDigest(request.WorkspaceID),
+			"content-sha256":  request.ContentSHA256,
+			"idempotency-key": hex.EncodeToString(idempotencyDigest[:]),
+			"tenant-sha256":   identityDigest(request.TenantID),
 		},
 	})
 	if err != nil {

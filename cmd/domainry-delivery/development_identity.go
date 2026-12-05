@@ -22,8 +22,8 @@ type developmentPrincipal struct {
 }
 
 type developmentIdentity struct {
-	workspaceID string
-	principals  []developmentPrincipal
+	tenantID   string
+	principals []developmentPrincipal
 }
 
 func developmentIdentityFromEnvironment(serverAddr string) (developmentIdentity, bool, error) {
@@ -38,9 +38,9 @@ func developmentIdentityFromEnvironment(serverAddr string) (developmentIdentity,
 	if address == nil || !address.IsLoopback() {
 		return developmentIdentity{}, false, errors.New("DELIVERY_DEV_IDENTITY requires a loopback DELIVERY_ADDR")
 	}
-	workspaceID := strings.TrimSpace(os.Getenv("DELIVERY_DEV_WORKSPACE_ID"))
-	if workspaceID == "" {
-		return developmentIdentity{}, false, errors.New("DELIVERY_DEV_WORKSPACE_ID is required")
+	tenantID := strings.TrimSpace(os.Getenv("DELIVERY_DEV_TENANT_ID"))
+	if tenantID == "" {
+		return developmentIdentity{}, false, errors.New("DELIVERY_DEV_TENANT_ID is required")
 	}
 	readWrite := []string{
 		application.PermissionProductRead,
@@ -81,7 +81,7 @@ func developmentIdentityFromEnvironment(serverAddr string) (developmentIdentity,
 			token: token, actor: delivery.Actor{ID: input.id, Kind: input.kind}, permissions: input.perms,
 		})
 	}
-	return developmentIdentity{workspaceID: workspaceID, principals: principals}, true, nil
+	return developmentIdentity{tenantID: tenantID, principals: principals}, true, nil
 }
 
 func (identity developmentIdentity) Authenticate(next http.Handler) http.Handler {
@@ -95,7 +95,7 @@ func (identity developmentIdentity) Authenticate(next http.Handler) http.Handler
 			return
 		}
 		context := application.WithTrustedPrincipal(
-			request.Context(), identity.workspaceID, principal.actor, principal.permissions...,
+			request.Context(), identity.tenantID, principal.actor, principal.permissions...,
 		)
 		next.ServeHTTP(writer, request.WithContext(context))
 	})

@@ -1,11 +1,11 @@
 # HTTP API v1
 
-All Workspace routes require `Authorization: Bearer ...`. Identity middleware
-resolves the principal and Workspace; command JSON cannot declare an actor.
+All Tenant routes require `Authorization: Bearer ...`. Identity middleware
+resolves the principal and Tenant; command JSON cannot declare an actor.
 In SaaS mode, the embedded external Identity Bridge validates that bearer token
 with Verdent Passport. `GET /auth/external/session` provisions (on first
-access) and returns the verified user's personal Workspace. Deck uses that
-server-issued `workspace_id` for subsequent Workspace routes; neither Deck nor
+access) and returns the verified user's personal Tenant. Deck uses that
+server-issued `tenant_id` for subsequent Tenant routes; neither Deck nor
 request JSON may choose it.
 
 The public bridge discovery endpoints are `GET /auth/external/config` and
@@ -24,31 +24,31 @@ remains a string. User interfaces format instants in the user's timezone.
 ```text
 GET /healthz
 GET /api/v1/delivery/descriptor
-GET /api/v1/workspaces/{workspace_id}/session
+GET /api/v1/tenants/{tenant_id}/session
 ```
 
 ## Product and Feature
 
 ```text
-GET  /api/v1/workspaces/{workspace_id}/products
-GET  /api/v1/workspaces/{workspace_id}/products/{product_id}
-GET  /api/v1/workspaces/{workspace_id}/products/{product_id}/agent-context
-POST /api/v1/workspaces/{workspace_id}/products/{product_id}/commands
-POST /api/v1/workspaces/{workspace_id}/products/{product_id}/delivery-runs/{delivery_run_id}
+GET  /api/v1/tenants/{tenant_id}/products
+GET  /api/v1/tenants/{tenant_id}/products/{product_id}
+GET  /api/v1/tenants/{tenant_id}/products/{product_id}/agent-context
+POST /api/v1/tenants/{tenant_id}/products/{product_id}/commands
+POST /api/v1/tenants/{tenant_id}/products/{product_id}/delivery-runs/{delivery_run_id}
 ```
 
-The Feature archive is scoped under the same Product and Workspace:
+The Feature archive is scoped under the same Product and Tenant:
 
 ```text
-POST   /api/v1/workspaces/{workspace_id}/products/{product_id}/features/{feature_id}/messages
-GET    /api/v1/workspaces/{workspace_id}/products/{product_id}/features/{feature_id}/messages?cursor={message_id}&limit=100
-POST   /api/v1/workspaces/{workspace_id}/products/{product_id}/features/{feature_id}/attachments
-GET    /api/v1/workspaces/{workspace_id}/products/{product_id}/features/{feature_id}/attachments
-GET    /api/v1/workspaces/{workspace_id}/products/{product_id}/features/{feature_id}/attachments/{attachment_id}
-DELETE /api/v1/workspaces/{workspace_id}/products/{product_id}/features/{feature_id}/attachments/{attachment_id}
-POST   /api/v1/workspaces/{workspace_id}/delivery-runs/{delivery_run_id}/acceptance-attachments
-GET    /api/v1/workspaces/{workspace_id}/delivery-runs/{delivery_run_id}/acceptance-attachments/{attachment_id}
-DELETE /api/v1/workspaces/{workspace_id}/delivery-runs/{delivery_run_id}/acceptance-attachments/{attachment_id}
+POST   /api/v1/tenants/{tenant_id}/products/{product_id}/features/{feature_id}/messages
+GET    /api/v1/tenants/{tenant_id}/products/{product_id}/features/{feature_id}/messages?cursor={message_id}&limit=100
+POST   /api/v1/tenants/{tenant_id}/products/{product_id}/features/{feature_id}/attachments
+GET    /api/v1/tenants/{tenant_id}/products/{product_id}/features/{feature_id}/attachments
+GET    /api/v1/tenants/{tenant_id}/products/{product_id}/features/{feature_id}/attachments/{attachment_id}
+DELETE /api/v1/tenants/{tenant_id}/products/{product_id}/features/{feature_id}/attachments/{attachment_id}
+POST   /api/v1/tenants/{tenant_id}/delivery-runs/{delivery_run_id}/acceptance-attachments
+GET    /api/v1/tenants/{tenant_id}/delivery-runs/{delivery_run_id}/acceptance-attachments/{attachment_id}
+DELETE /api/v1/tenants/{tenant_id}/delivery-runs/{delivery_run_id}/acceptance-attachments/{attachment_id}
 ```
 
 Message writes contain `client_id`, `device_id`, `expected_revision: 0`,
@@ -98,10 +98,10 @@ attachments for source traceability.
 ## DeliveryRun
 
 ```text
-GET  /api/v1/workspaces/{workspace_id}/delivery-runs?product_id={product_id}
-GET  /api/v1/workspaces/{workspace_id}/delivery-runs/{delivery_run_id}
-GET  /api/v1/workspaces/{workspace_id}/delivery-runs/{delivery_run_id}/agent-context
-POST /api/v1/workspaces/{workspace_id}/delivery-runs/{delivery_run_id}/commands
+GET  /api/v1/tenants/{tenant_id}/delivery-runs?product_id={product_id}
+GET  /api/v1/tenants/{tenant_id}/delivery-runs/{delivery_run_id}
+GET  /api/v1/tenants/{tenant_id}/delivery-runs/{delivery_run_id}/agent-context
+POST /api/v1/tenants/{tenant_id}/delivery-runs/{delivery_run_id}/commands
 ```
 
 Agent commands:
@@ -166,7 +166,7 @@ are revalidated; the complete development sequence is not replayed.
 
 Every write requires `client_id` and `expected_revision`. The command
 fingerprint includes the authenticated actor, command, canonical payload,
-Workspace and resource identities from the URL. An exact retry returns the
+Tenant and resource identities from the URL. An exact retry returns the
 original terminal receipt. Reusing the ID with any changed fact fails;
 optimistic revision conflicts return HTTP 409 with the actual revision.
 

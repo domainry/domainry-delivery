@@ -74,7 +74,7 @@ func BuildObjectKey(createdAt time.Time, attachmentID, contentSHA256, extension 
 }
 
 type PutRequest struct {
-	WorkspaceID    string
+	TenantID       string
 	ObjectKey      string
 	ContentType    string
 	Content        []byte

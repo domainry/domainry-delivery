@@ -17,8 +17,8 @@ type acceptanceRunStore struct {
 	run deliveryrun.DeliveryRun
 }
 
-func (store *acceptanceRunStore) Get(_ context.Context, workspaceID, deliveryRunID string) (deliveryrun.DeliveryRun, error) {
-	if store.run.WorkspaceID != workspaceID || store.run.ID != deliveryRunID {
+func (store *acceptanceRunStore) Get(_ context.Context, tenantID, deliveryRunID string) (deliveryrun.DeliveryRun, error) {
+	if store.run.TenantID != tenantID || store.run.ID != deliveryRunID {
 		return deliveryrun.DeliveryRun{}, domain.NotFound("delivery_run", deliveryRunID)
 	}
 	return store.run, nil
@@ -78,8 +78,8 @@ func (store *acceptanceAttachmentStore) ListAttachments(_ context.Context, _, pr
 	return result, nil
 }
 
-func (store *acceptanceAttachmentStore) RemoveAttachment(ctx context.Context, workspaceID, productID, scopeID, attachmentID, clientID, deviceID string, expectedRevision uint64) (attachment.Metadata, error) {
-	metadata, err := store.GetAttachment(ctx, workspaceID, productID, scopeID, attachmentID)
+func (store *acceptanceAttachmentStore) RemoveAttachment(ctx context.Context, tenantID, productID, scopeID, attachmentID, clientID, deviceID string, expectedRevision uint64) (attachment.Metadata, error) {
+	metadata, err := store.GetAttachment(ctx, tenantID, productID, scopeID, attachmentID)
 	if err != nil {
 		return attachment.Metadata{}, err
 	}
@@ -99,20 +99,20 @@ func TestAcceptanceScreenshotIsStoredAndReadThroughTheDeliveryRunScope(t *testin
 		t.Fatal(err)
 	}
 	runs := &acceptanceRunStore{run: deliveryrun.DeliveryRun{
-		ID: "run-1", WorkspaceID: "workspace-1", Product: deliveryrun.ProductSnapshot{ID: "product-1"}, Stage: deliveryrun.StageAcceptance,
+		ID: "run-1", TenantID: "tenant-1", Product: deliveryrun.ProductSnapshot{ID: "product-1"}, Stage: deliveryrun.StageAcceptance,
 		AcceptanceReview: &deliveryrun.AcceptanceReview{ID: "acceptance-1", Status: deliveryrun.AcceptanceReviewOpen},
 	}}
 	attachments := &acceptanceAttachmentStore{metadata: map[string]attachment.Metadata{}, objects: map[string][]byte{}}
 	service := NewService(Ports{Runs: runs, Attachments: attachments, AttachmentRecords: attachments})
-	ctx := WithTrustedPrincipal(context.Background(), "workspace-1", domain.Actor{ID: "owner", Kind: domain.ActorHuman}, PermissionDeliveryRunRead, PermissionDeliveryRunWrite)
+	ctx := WithTrustedPrincipal(context.Background(), "tenant-1", domain.Actor{ID: "owner", Kind: domain.ActorHuman}, PermissionDeliveryRunRead, PermissionDeliveryRunWrite)
 
-	uploaded, err := service.UploadAcceptanceAttachment(ctx, "workspace-1", "run-1", UploadFeatureAttachment{
+	uploaded, err := service.UploadAcceptanceAttachment(ctx, "tenant-1", "run-1", UploadFeatureAttachment{
 		ClientID: "upload-1", DeviceID: "device-1", Filename: "acceptance.png", Data: content,
 	})
 	if err != nil || uploaded.ContentType != "image/png" || !uploaded.Active {
 		t.Fatalf("upload: value=%#v error=%v", uploaded, err)
 	}
-	downloaded, err := service.DownloadAcceptanceAttachment(ctx, "workspace-1", "run-1", uploaded.ID)
+	downloaded, err := service.DownloadAcceptanceAttachment(ctx, "tenant-1", "run-1", uploaded.ID)
 	if err != nil || downloaded.Data != base64.StdEncoding.EncodeToString(content) {
 		t.Fatalf("download: value=%#v error=%v", downloaded, err)
 	}
@@ -122,10 +122,10 @@ func TestAcceptanceScreenshotIsStoredAndReadThroughTheDeliveryRunScope(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.validateAcceptanceBugAttachment(ctx, "workspace-1", "run-1", payload); err != nil {
+	if err := service.validateAcceptanceBugAttachment(ctx, "tenant-1", "run-1", payload); err != nil {
 		t.Fatalf("validate bug screenshot: %v", err)
 	}
-	removed, err := service.RemoveAcceptanceAttachment(ctx, "workspace-1", "run-1", uploaded.ID, "remove-1", "device-1", uploaded.Revision)
+	removed, err := service.RemoveAcceptanceAttachment(ctx, "tenant-1", "run-1", uploaded.ID, "remove-1", "device-1", uploaded.Revision)
 	if err != nil || removed.Active {
 		t.Fatalf("remove: value=%#v error=%v", removed, err)
 	}

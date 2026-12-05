@@ -1,5 +1,5 @@
 {
-  "version": "domainry-identity-bridge-config-v2",
+  "version": "domainry-identity-bridge-config-v3",
   "installation_id": "domainry-delivery",
   "application_key": "domainry-delivery",
   "provider": {
@@ -28,10 +28,10 @@
       }
     }
   },
-  "workspace": {
+  "tenant": {
     "mode": "per_user",
     "create_on_first_access": true,
-    "name_template": "Delivery workspace",
+    "name_template": "Delivery tenant",
     "initial_role_keys": ["delivery_owner"]
   }
 }

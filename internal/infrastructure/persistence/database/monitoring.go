@@ -126,7 +126,7 @@ func (store *Store) attachmentScopeHighWater(ctx context.Context, acceptance boo
 	count := ormquery.CountAll()
 	statement, arguments, err := ormquery.NewSelectBuilder(store.renderer, TableFeatureAttachments).
 		Projections(ormquery.Project(count)).Where(predicate).
-		GroupBy(ormquery.Column("workspace_id"), ormquery.Column("product_id"), ormquery.Column("feature_id")).
+		GroupBy(ormquery.Column("tenant_id"), ormquery.Column("product_id"), ormquery.Column("feature_id")).
 		OrderBy(ormquery.DescendingExpression(count)).Limit(1).Build()
 	if err != nil {
 		return 0, err

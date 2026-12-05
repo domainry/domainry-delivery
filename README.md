@@ -78,7 +78,7 @@ Environment:
 - `DOMAINRY_IDENTITY_BRIDGE_CONFIG_FILE`: strict external-provider bridge
   configuration, default `conf/identity-external.json`. The packaged
   configuration validates Verdent Passport access tokens and creates one
-  personal Delivery Workspace per verified user. Delivery does not require a
+  personal Delivery Tenant per verified user. Delivery does not require a
   remote Identity service or service credential.
 - `DELIVERY_DEV_IDENTITY`: optional local-only test identity, deliberately
   restricted to loopback listeners and never used by the dev deployment.

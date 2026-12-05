@@ -2,7 +2,7 @@
   "git_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "checks": {
     "delivery_unit.model.verify": {
-      "workspace_id": "workspace-demo",
+      "tenant_id": "tenant-demo",
       "product_id": "product-greenfit",
       "feature_revision": 1,
       "repository_identity": "github.com/domainry/plane-backend-fixture",
@@ -21,7 +21,7 @@
       "no_executable_behavior_json": true
     },
     "delivery_unit.contract.verify": {
-      "workspace_id": "workspace-demo",
+      "tenant_id": "tenant-demo",
       "product_id": "product-greenfit",
       "feature_revision": 1,
       "repository_identity": "github.com/domainry/plane-backend-fixture",
@@ -44,14 +44,14 @@
       "no_go_work": true,
       "no_compiler_builder": true,
       "no_generated_runtime_contract": true,
-      "auth_workspace_permission": true,
+      "auth_tenant_permission": true,
       "data_audit_persistence": true,
       "empty_database_init_passed": true,
       "same_model_restart_passed": true,
       "incremental_model_restart_passed": true
     },
     "delivery_unit.journey.complete": {
-      "workspace_id": "workspace-demo",
+      "tenant_id": "tenant-demo",
       "product_id": "product-greenfit",
       "feature_revision": 1,
       "repository_identity": "github.com/domainry/plane-backend-fixture",

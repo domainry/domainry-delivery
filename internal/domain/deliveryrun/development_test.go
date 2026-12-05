@@ -224,14 +224,14 @@ func backendGuideEvidence(command string) *delivery.BackendGuideEvidence {
 		HandlerUnitOfWork: true, HandlerIdempotency: true, DefinitionsRegistered: true,
 		RuntimeBootstrap: true, NoProjectSchemaSQL: true, BackendGoModOnly: true,
 		NoRootGoMod: true, NoGoWork: true, NoCompilerBuilder: true, NoGeneratedRuntimeContract: true,
-		AuthWorkspacePermission: true, DataAuditPersistence: true, EmptyDatabaseInitPassed: true,
+		AuthTenantPermission: true, DataAuditPersistence: true, EmptyDatabaseInitPassed: true,
 		SameModelRestartPassed: true, IncrementalModelRestartPassed: true,
 		MockJourneyPassed: true, RuntimeJourneyPassed: true,
 	}
 }
 
 func bindBackendGuideEvidence(run *delivery.DeliveryRun, evidence *delivery.BackendGuideEvidence, revision, executedBy string) {
-	evidence.WorkspaceID = run.WorkspaceID
+	evidence.TenantID = run.TenantID
 	evidence.ProductID = run.Product.ID
 	evidence.FeatureRevision = run.Feature.Source.FeatureRevision
 	evidence.RepositoryIdentity = "github.com/domainry/product-fixture"

@@ -14,7 +14,7 @@ import (
 // DeliveryRun, and cross-aggregate lifecycle repositories all execute through
 // the same transaction/receipt boundary.
 type commandTarget struct {
-	workspaceID   string
+	tenantID      string
 	resourceType  string
 	resourceID    string
 	operationKind string
@@ -33,7 +33,7 @@ func executeCommand[T any](
 	commit func(*sql.Tx) (T, error),
 ) (result T, resultErr error) {
 	var zero T
-	identity := operationID(target.workspaceID, target.resourceType, target.resourceID, target.operationKind, mutation.ClientID)
+	identity := operationID(target.tenantID, target.resourceType, target.resourceID, target.operationKind, mutation.ClientID)
 	ctx, span := monitoringmodel.StartDeliveryCommandSpan(ctx, identity)
 	outcome := "error"
 	defer func() { monitoringmodel.FinishDeliveryCommandSpan(span, outcome, resultErr) }()
@@ -47,7 +47,7 @@ func executeCommand[T any](
 	receipt, replay, err := store.claimOperation(
 		ctx,
 		transaction,
-		target.workspaceID,
+		target.tenantID,
 		target.resourceType,
 		target.resourceID,
 		target.operationKind,

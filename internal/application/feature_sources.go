@@ -12,7 +12,7 @@ import (
 	"github.com/domainry/domainry-delivery/internal/domain/product"
 )
 
-func (service *Service) verifyFeatureSources(ctx context.Context, workspaceID, productID string, command domain.Command) error {
+func (service *Service) verifyFeatureSources(ctx context.Context, tenantID, productID string, command domain.Command) error {
 	if command.Type != "feature.discovery.replace" {
 		return nil
 	}
@@ -26,11 +26,11 @@ func (service *Service) verifyFeatureSources(ctx context.Context, workspaceID, p
 	if !conversation.ValidID(payload.FeatureID) || len(payload.Source.SourceIDs) == 0 {
 		return domain.Invalid("feature_source_reference_unverified")
 	}
-	conversationID := conversation.ConversationID(workspaceID, productID, payload.FeatureID)
+	conversationID := conversation.ConversationID(tenantID, productID, payload.FeatureID)
 	if payload.Source.ConversationID != conversationID || !conversation.ValidID(payload.Source.RunID) {
 		return domain.Invalid("feature_source_reference_unverified")
 	}
-	baseline, err := service.ports.Products.GetProduct(ctx, workspaceID, productID)
+	baseline, err := service.ports.Products.GetProduct(ctx, tenantID, productID)
 	if err != nil {
 		return err
 	}
@@ -44,7 +44,7 @@ func (service *Service) verifyFeatureSources(ctx context.Context, workspaceID, p
 			if !conversation.ValidID(messageID) {
 				return domain.Invalid("feature_source_reference_unverified")
 			}
-			message, err := service.ports.Conversations.GetMessage(ctx, workspaceID, productID, payload.FeatureID, messageID)
+			message, err := service.ports.Conversations.GetMessage(ctx, tenantID, productID, payload.FeatureID, messageID)
 			if err != nil || message.TurnID != payload.Source.RunID {
 				return domain.Invalid("feature_source_reference_unverified")
 			}
@@ -54,7 +54,7 @@ func (service *Service) verifyFeatureSources(ctx context.Context, workspaceID, p
 			if !conversation.ValidID(attachmentID) {
 				return domain.Invalid("feature_source_reference_unverified")
 			}
-			metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, workspaceID, productID, payload.FeatureID, attachmentID)
+			metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, productID, payload.FeatureID, attachmentID)
 			if err != nil || !metadata.Active {
 				return domain.Invalid("feature_source_reference_unverified")
 			}

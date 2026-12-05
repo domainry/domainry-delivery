@@ -19,7 +19,7 @@ func (handler *Handler) appendFeatureMessage(writer http.ResponseWriter, request
 		handler.writeError(writer, request, domain.Invalid("request_invalid"))
 		return
 	}
-	message, err := handler.service.AppendFeatureMessage(request.Context(), request.PathValue("workspaceID"), request.PathValue("productID"), request.PathValue("featureID"), input)
+	message, err := handler.service.AppendFeatureMessage(request.Context(), request.PathValue("tenantID"), request.PathValue("productID"), request.PathValue("featureID"), input)
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -37,7 +37,7 @@ func (handler *Handler) listFeatureMessages(writer http.ResponseWriter, request 
 			return
 		}
 	}
-	messages, err := handler.service.ListFeatureMessages(request.Context(), request.PathValue("workspaceID"), request.PathValue("productID"), request.PathValue("featureID"), request.URL.Query().Get("cursor"), limit)
+	messages, err := handler.service.ListFeatureMessages(request.Context(), request.PathValue("tenantID"), request.PathValue("productID"), request.PathValue("featureID"), request.URL.Query().Get("cursor"), limit)
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return

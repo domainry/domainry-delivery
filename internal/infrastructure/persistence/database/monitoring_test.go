@@ -18,19 +18,19 @@ func TestDeliveryMonitoringSnapshotUsesDurableLifecycleFacts(t *testing.T) {
 	oldQueued := now.Add(-10 * time.Minute)
 	recentQueued := now.Add(-2 * time.Minute)
 	seedProduct(t, store, productdomain.Product{
-		ID: "monitoring-product", WorkspaceID: "monitoring-workspace", Name: "Monitoring", Code: "MON", Status: productdomain.ProductActive,
+		ID: "monitoring-product", TenantID: "monitoring-tenant", Name: "Monitoring", Code: "MON", Status: productdomain.ProductActive,
 		Revision: 1, CurrentDefinitionRevision: 1, CurrentReleaseRevision: 1, CreatedAt: now.Add(-time.Hour), UpdatedAt: now,
 		Features: []productdomain.Feature{
 			{ID: "monitoring-feature-backlog", Code: "F-001", Status: productdomain.FeatureConfirmed, CurrentRevision: 1, ConfirmedRevision: 1, DeliverySequence: 1, QueuedAt: &oldQueued, CreatedAt: oldQueued, UpdatedAt: oldQueued},
 			{ID: "monitoring-feature-started", Code: "F-002", Status: productdomain.FeatureDelivering, CurrentRevision: 1, ConfirmedRevision: 1, DeliverySequence: 2, QueuedAt: &recentQueued, DeliveryRunID: "monitoring-run", CreatedAt: recentQueued, UpdatedAt: now.Add(-time.Minute)},
 		},
 	})
-	seedAttachments(t, store, "monitoring-workspace", "monitoring-product", "monitoring-feature-backlog", 2, now)
-	seedAttachments(t, store, "monitoring-workspace", "monitoring-product", "acceptance-monitoring-run", 3, now)
+	seedAttachments(t, store, "monitoring-tenant", "monitoring-product", "monitoring-feature-backlog", 2, now)
+	seedAttachments(t, store, "monitoring-tenant", "monitoring-product", "acceptance-monitoring-run", 3, now)
 	resolved := now.Add(-time.Minute)
 	unknownStarted := now.Add(-2 * time.Minute)
 	seedRun(t, store, deliveryrun.DeliveryRun{
-		ID: "monitoring-run", WorkspaceID: "monitoring-workspace", Code: "RUN", Stage: deliveryrun.StageRelease, Revision: 1,
+		ID: "monitoring-run", TenantID: "monitoring-tenant", Code: "RUN", Stage: deliveryrun.StageRelease, Revision: 1,
 		Product: deliveryrun.ProductSnapshot{ID: "monitoring-product"}, CreatedAt: now.Add(-time.Hour), UpdatedAt: now,
 		Releases: []deliveryrun.Release{
 			{ID: "REL-001", Version: "1.0.0", CodeRevision: strings.Repeat("a", 40), ProductRevision: 1, ProductRevisionRef: "product://revision/1", ModelSHA256: strings.Repeat("b", 64), EnvironmentRef: "environment://production", Status: deliveryrun.ReleaseLive, CreatedAt: now.Add(-5 * time.Minute), DeploymentAttempts: []deliveryrun.DeploymentAttempt{{ID: "ATT-001", Outcome: deliveryrun.DeploymentSuccess, StartedAt: now.Add(-2 * time.Minute), ResolvedAt: &resolved}}},
@@ -57,11 +57,11 @@ func TestDeliveryMonitoringSnapshotUsesDurableLifecycleFacts(t *testing.T) {
 	}
 }
 
-func seedAttachments(t *testing.T, store *Store, workspaceID, productID, scopeID string, count int, now time.Time) {
+func seedAttachments(t *testing.T, store *Store, tenantID, productID, scopeID string, count int, now time.Time) {
 	t.Helper()
 	for index := 0; index < count; index++ {
 		id := fmt.Sprintf("attachment-%s-%d", scopeID, index)
-		_, err := store.PutAttachment(t.Context(), workspaceID, productID, scopeID, attachment.Metadata{
+		_, err := store.PutAttachment(t.Context(), tenantID, productID, scopeID, attachment.Metadata{
 			ID: id, Filename: id + ".txt", ContentType: "text/plain", Bytes: 1, SHA256: strings.Repeat("a", 64), ContentRef: "domainry-delivery/" + id,
 			Active: true, Revision: 1, CreatedBy: "monitor", DeviceID: "device", CreatedAt: now.Add(time.Duration(index) * time.Second).UnixMilli(),
 		})

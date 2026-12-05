@@ -108,7 +108,7 @@ type DeliveryGateResult struct {
 // BackendGuideEvidence is the machine-verifiable subset of the Plane backend
 // guide. Free-form summaries remain explanatory and never satisfy a gate.
 type BackendGuideEvidence struct {
-	WorkspaceID                   string    `json:"workspace_id"`
+	TenantID                      string    `json:"tenant_id"`
 	ProductID                     string    `json:"product_id"`
 	FeatureRevision               uint64    `json:"feature_revision"`
 	RepositoryIdentity            string    `json:"repository_identity"`
@@ -136,7 +136,7 @@ type BackendGuideEvidence struct {
 	NoGoWork                      bool      `json:"no_go_work"`
 	NoCompilerBuilder             bool      `json:"no_compiler_builder"`
 	NoGeneratedRuntimeContract    bool      `json:"no_generated_runtime_contract"`
-	AuthWorkspacePermission       bool      `json:"auth_workspace_permission"`
+	AuthTenantPermission          bool      `json:"auth_tenant_permission"`
 	DataAuditPersistence          bool      `json:"data_audit_persistence"`
 	EmptyDatabaseInitPassed       bool      `json:"empty_database_init_passed"`
 	SameModelRestartPassed        bool      `json:"same_model_restart_passed"`

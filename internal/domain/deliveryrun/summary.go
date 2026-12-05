@@ -2,7 +2,7 @@ package deliveryrun
 
 import "time"
 
-// Summary is the lightweight read model used to build Product workspaces.
+// Summary is the lightweight read model used to build Product tenants.
 // It deliberately excludes evidence, activity, executable Product content and
 // other detail-only state so listing DeliveryRuns never reconstructs every
 // aggregate in the Product history.

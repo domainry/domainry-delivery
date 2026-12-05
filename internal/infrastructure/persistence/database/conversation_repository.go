@@ -12,8 +12,8 @@ import (
 	ormquery "github.com/domainry/domainry-orm/query"
 )
 
-func (store *Store) PutMessage(ctx context.Context, workspaceID, productID, featureID string, message conversation.Message) (conversation.Message, error) {
-	previous, err := store.GetMessage(ctx, workspaceID, productID, featureID, message.ID)
+func (store *Store) PutMessage(ctx context.Context, tenantID, productID, featureID string, message conversation.Message) (conversation.Message, error) {
+	previous, err := store.GetMessage(ctx, tenantID, productID, featureID, message.ID)
 	if err == nil {
 		return matchingMessage(previous, message)
 	}
@@ -26,13 +26,13 @@ func (store *Store) PutMessage(ctx context.Context, workspaceID, productID, feat
 		return conversation.Message{}, storageError(err)
 	}
 	statement, arguments, err := ormquery.NewInsertBuilder(store.renderer, TableFeatureMessages).
-		Columns("workspace_id", "product_id", "feature_id", "message_id", "conversation_id", "turn_id", "role", "text", "attachment_ids_json", "created_by", "device_id", "created_at").
-		Values(workspaceID, productID, featureID, message.ID, message.ConversationID, message.TurnID, message.Role, message.Text, attachmentIDs, message.CreatedBy, message.DeviceID, message.CreatedAt).Build()
+		Columns("tenant_id", "product_id", "feature_id", "message_id", "conversation_id", "turn_id", "role", "text", "attachment_ids_json", "created_by", "device_id", "created_at").
+		Values(tenantID, productID, featureID, message.ID, message.ConversationID, message.TurnID, message.Role, message.Text, attachmentIDs, message.CreatedBy, message.DeviceID, message.CreatedAt).Build()
 	if err != nil {
 		return conversation.Message{}, storageError(err)
 	}
 	if _, err := store.db.ExecContext(ctx, statement, arguments...); err != nil {
-		previous, lookupErr := store.GetMessage(ctx, workspaceID, productID, featureID, message.ID)
+		previous, lookupErr := store.GetMessage(ctx, tenantID, productID, featureID, message.ID)
 		if lookupErr == nil {
 			return matchingMessage(previous, message)
 		}
@@ -48,8 +48,8 @@ func matchingMessage(previous, requested conversation.Message) (conversation.Mes
 	return previous, nil
 }
 
-func (store *Store) GetMessage(ctx context.Context, workspaceID, productID, featureID, messageID string) (conversation.Message, error) {
-	statement, arguments, err := ormquery.NewWorkspaceSelectBuilder(store.renderer, TableFeatureMessages, workspaceID).
+func (store *Store) GetMessage(ctx context.Context, tenantID, productID, featureID, messageID string) (conversation.Message, error) {
+	statement, arguments, err := ormquery.NewTenantSelectBuilder(store.renderer, TableFeatureMessages, tenantID).
 		Columns("message_id", "conversation_id", "turn_id", "role", "text", "attachment_ids_json", "created_by", "device_id", "created_at").
 		Where(ormquery.And(ormquery.Equal("product_id", productID), ormquery.Equal("feature_id", featureID), ormquery.Equal("message_id", messageID))).Build()
 	if err != nil {
@@ -65,12 +65,12 @@ func (store *Store) GetMessage(ctx context.Context, workspaceID, productID, feat
 	return message, nil
 }
 
-func (store *Store) ListMessages(ctx context.Context, workspaceID, productID, featureID string, afterID int64, limit int) (conversation.MessagePage, error) {
+func (store *Store) ListMessages(ctx context.Context, tenantID, productID, featureID string, afterID int64, limit int) (conversation.MessagePage, error) {
 	predicate := ormquery.And(ormquery.Equal("product_id", productID), ormquery.Equal("feature_id", featureID))
 	if afterID > 0 {
 		predicate = ormquery.And(predicate, ormquery.GreaterThan("id", afterID))
 	}
-	statement, arguments, err := ormquery.NewWorkspaceSelectBuilder(store.renderer, TableFeatureMessages, workspaceID).
+	statement, arguments, err := ormquery.NewTenantSelectBuilder(store.renderer, TableFeatureMessages, tenantID).
 		Columns("id", "message_id", "conversation_id", "turn_id", "role", "text", "attachment_ids_json", "created_by", "device_id", "created_at").
 		Where(predicate).
 		OrderBy(ormquery.Ascending("id")).Limit(limit + 1).Build()

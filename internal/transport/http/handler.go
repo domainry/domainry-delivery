@@ -32,32 +32,32 @@ func New(service *application.Service, runtimeID string) http.Handler {
 	}
 	route("GET /healthz", handler.health)
 	route("GET /api/v1/delivery/descriptor", handler.descriptor)
-	route("GET /api/v1/workspaces/{workspaceID}/session", handler.session)
-	route("GET /api/v1/workspaces/{workspaceID}/products", handler.listProducts)
-	route("GET /api/v1/workspaces/{workspaceID}/archived-products", handler.listArchivedProducts)
-	route("GET /api/v1/workspaces/{workspaceID}/products/{productID}", handler.getProduct)
-	route("GET /api/v1/workspaces/{workspaceID}/products/{productID}/agent-context", handler.getProductAgentContext)
-	route("POST /api/v1/workspaces/{workspaceID}/products/{productID}/commands", handler.dispatchProduct)
-	route("POST /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/messages", handler.appendFeatureMessage)
-	route("GET /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/messages", handler.listFeatureMessages)
-	route("POST /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/attachments", handler.uploadFeatureAttachment)
-	route("GET /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/attachments", handler.listFeatureAttachments)
-	route("GET /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/attachments/{attachmentID}", handler.downloadFeatureAttachment)
-	route("DELETE /api/v1/workspaces/{workspaceID}/products/{productID}/features/{featureID}/attachments/{attachmentID}", handler.removeFeatureAttachment)
-	route("POST /api/v1/workspaces/{workspaceID}/products/{productID}/delivery-runs/{deliveryRunID}", handler.startDelivery)
-	route("GET /api/v1/workspaces/{workspaceID}/delivery-runs", handler.listDeliveryRuns)
-	route("GET /api/v1/workspaces/{workspaceID}/delivery-run-summaries", handler.listDeliveryRunSummaries)
-	route("GET /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}", handler.getDeliveryRun)
-	route("GET /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/agent-context", handler.getAgentContext)
-	route("POST /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/acceptance-attachments", handler.uploadAcceptanceAttachment)
-	route("GET /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/acceptance-attachments/{attachmentID}", handler.downloadAcceptanceAttachment)
-	route("DELETE /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/acceptance-attachments/{attachmentID}", handler.removeAcceptanceAttachment)
-	route("POST /api/v1/workspaces/{workspaceID}/delivery-runs/{deliveryRunID}/commands", handler.dispatch)
+	route("GET /api/v1/tenants/{tenantID}/session", handler.session)
+	route("GET /api/v1/tenants/{tenantID}/products", handler.listProducts)
+	route("GET /api/v1/tenants/{tenantID}/archived-products", handler.listArchivedProducts)
+	route("GET /api/v1/tenants/{tenantID}/products/{productID}", handler.getProduct)
+	route("GET /api/v1/tenants/{tenantID}/products/{productID}/agent-context", handler.getProductAgentContext)
+	route("POST /api/v1/tenants/{tenantID}/products/{productID}/commands", handler.dispatchProduct)
+	route("POST /api/v1/tenants/{tenantID}/products/{productID}/features/{featureID}/messages", handler.appendFeatureMessage)
+	route("GET /api/v1/tenants/{tenantID}/products/{productID}/features/{featureID}/messages", handler.listFeatureMessages)
+	route("POST /api/v1/tenants/{tenantID}/products/{productID}/features/{featureID}/attachments", handler.uploadFeatureAttachment)
+	route("GET /api/v1/tenants/{tenantID}/products/{productID}/features/{featureID}/attachments", handler.listFeatureAttachments)
+	route("GET /api/v1/tenants/{tenantID}/products/{productID}/features/{featureID}/attachments/{attachmentID}", handler.downloadFeatureAttachment)
+	route("DELETE /api/v1/tenants/{tenantID}/products/{productID}/features/{featureID}/attachments/{attachmentID}", handler.removeFeatureAttachment)
+	route("POST /api/v1/tenants/{tenantID}/products/{productID}/delivery-runs/{deliveryRunID}", handler.startDelivery)
+	route("GET /api/v1/tenants/{tenantID}/delivery-runs", handler.listDeliveryRuns)
+	route("GET /api/v1/tenants/{tenantID}/delivery-run-summaries", handler.listDeliveryRunSummaries)
+	route("GET /api/v1/tenants/{tenantID}/delivery-runs/{deliveryRunID}", handler.getDeliveryRun)
+	route("GET /api/v1/tenants/{tenantID}/delivery-runs/{deliveryRunID}/agent-context", handler.getAgentContext)
+	route("POST /api/v1/tenants/{tenantID}/delivery-runs/{deliveryRunID}/acceptance-attachments", handler.uploadAcceptanceAttachment)
+	route("GET /api/v1/tenants/{tenantID}/delivery-runs/{deliveryRunID}/acceptance-attachments/{attachmentID}", handler.downloadAcceptanceAttachment)
+	route("DELETE /api/v1/tenants/{tenantID}/delivery-runs/{deliveryRunID}/acceptance-attachments/{attachmentID}", handler.removeAcceptanceAttachment)
+	route("POST /api/v1/tenants/{tenantID}/delivery-runs/{deliveryRunID}/commands", handler.dispatch)
 	return handler.securityHeaders(mux)
 }
 
 func (handler *Handler) session(writer http.ResponseWriter, request *http.Request) {
-	session, err := handler.service.Session(request.Context(), request.PathValue("workspaceID"))
+	session, err := handler.service.Session(request.Context(), request.PathValue("tenantID"))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -70,7 +70,7 @@ func (handler *Handler) descriptor(writer http.ResponseWriter, _ *http.Request) 
 }
 
 func (handler *Handler) listProducts(writer http.ResponseWriter, request *http.Request) {
-	products, err := handler.service.ListProducts(request.Context(), request.PathValue("workspaceID"))
+	products, err := handler.service.ListProducts(request.Context(), request.PathValue("tenantID"))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -83,7 +83,7 @@ func (handler *Handler) listProducts(writer http.ResponseWriter, request *http.R
 }
 
 func (handler *Handler) listArchivedProducts(writer http.ResponseWriter, request *http.Request) {
-	products, err := handler.service.ListArchivedProducts(request.Context(), request.PathValue("workspaceID"))
+	products, err := handler.service.ListArchivedProducts(request.Context(), request.PathValue("tenantID"))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -96,7 +96,7 @@ func (handler *Handler) listArchivedProducts(writer http.ResponseWriter, request
 }
 
 func (handler *Handler) listDeliveryRuns(writer http.ResponseWriter, request *http.Request) {
-	runs, err := handler.service.ListDeliveryRuns(request.Context(), request.PathValue("workspaceID"), request.URL.Query().Get("product_id"))
+	runs, err := handler.service.ListDeliveryRuns(request.Context(), request.PathValue("tenantID"), request.URL.Query().Get("product_id"))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -109,7 +109,7 @@ func (handler *Handler) listDeliveryRuns(writer http.ResponseWriter, request *ht
 }
 
 func (handler *Handler) listDeliveryRunSummaries(writer http.ResponseWriter, request *http.Request) {
-	summaries, err := handler.service.ListDeliveryRunSummaries(request.Context(), request.PathValue("workspaceID"), request.URL.Query().Get("product_id"))
+	summaries, err := handler.service.ListDeliveryRunSummaries(request.Context(), request.PathValue("tenantID"), request.URL.Query().Get("product_id"))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -118,7 +118,7 @@ func (handler *Handler) listDeliveryRunSummaries(writer http.ResponseWriter, req
 }
 
 func (handler *Handler) getProduct(writer http.ResponseWriter, request *http.Request) {
-	productState, err := handler.service.GetProduct(request.Context(), request.PathValue("workspaceID"), request.PathValue("productID"))
+	productState, err := handler.service.GetProduct(request.Context(), request.PathValue("tenantID"), request.PathValue("productID"))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -127,7 +127,7 @@ func (handler *Handler) getProduct(writer http.ResponseWriter, request *http.Req
 }
 
 func (handler *Handler) getProductAgentContext(writer http.ResponseWriter, request *http.Request) {
-	context, err := handler.service.ProductAgentContext(request.Context(), request.PathValue("workspaceID"), request.PathValue("productID"))
+	context, err := handler.service.ProductAgentContext(request.Context(), request.PathValue("tenantID"), request.PathValue("productID"))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -140,7 +140,7 @@ func (handler *Handler) dispatchProduct(writer http.ResponseWriter, request *htt
 	if !ok {
 		return
 	}
-	productState, err := handler.service.DispatchProduct(request.Context(), request.PathValue("workspaceID"), request.PathValue("productID"), domainCommand(command))
+	productState, err := handler.service.DispatchProduct(request.Context(), request.PathValue("tenantID"), request.PathValue("productID"), domainCommand(command))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -159,7 +159,7 @@ func (handler *Handler) startDelivery(writer http.ResponseWriter, request *http.
 	}
 	productState, run, err := handler.service.StartDelivery(
 		request.Context(),
-		request.PathValue("workspaceID"),
+		request.PathValue("tenantID"),
 		request.PathValue("productID"),
 		request.PathValue("deliveryRunID"),
 		domainCommand(command),
@@ -179,7 +179,7 @@ func (handler *Handler) health(writer http.ResponseWriter, _ *http.Request) {
 }
 
 func (handler *Handler) getDeliveryRun(writer http.ResponseWriter, request *http.Request) {
-	run, err := handler.service.Get(request.Context(), request.PathValue("workspaceID"), request.PathValue("deliveryRunID"))
+	run, err := handler.service.Get(request.Context(), request.PathValue("tenantID"), request.PathValue("deliveryRunID"))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -188,7 +188,7 @@ func (handler *Handler) getDeliveryRun(writer http.ResponseWriter, request *http
 }
 
 func (handler *Handler) getAgentContext(writer http.ResponseWriter, request *http.Request) {
-	context, err := handler.service.AgentContext(request.Context(), request.PathValue("workspaceID"), request.PathValue("deliveryRunID"))
+	context, err := handler.service.AgentContext(request.Context(), request.PathValue("tenantID"), request.PathValue("deliveryRunID"))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
@@ -201,7 +201,7 @@ func (handler *Handler) dispatch(writer http.ResponseWriter, request *http.Reque
 	if !ok {
 		return
 	}
-	run, err := handler.service.Dispatch(request.Context(), request.PathValue("workspaceID"), request.PathValue("deliveryRunID"), domainCommand(command))
+	run, err := handler.service.Dispatch(request.Context(), request.PathValue("tenantID"), request.PathValue("deliveryRunID"), domainCommand(command))
 	if err != nil {
 		handler.writeError(writer, request, err)
 		return
