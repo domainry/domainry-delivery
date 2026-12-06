@@ -62,6 +62,8 @@ github.com/domainry/domainry-identity-sdk v0.1.50 h1:NbMCQc59jUg3tFFKXmu/b89W+fw
 github.com/domainry/domainry-identity-sdk v0.1.50/go.mod h1:wZv4u1VUP3n7vlr0gbn2MF2qm++dwOPl/a+fSdT3dfM=
 github.com/domainry/domainry-identity-sdk v0.1.52 h1:sY6JX5vI+XWei+e6g10gbrLADoxcwYV3Ixpk4vAc4Ds=
 github.com/domainry/domainry-identity-sdk v0.1.52/go.mod h1:8VsciWc+1j76bvs/GcGEzoeMdzsuXx5sGRt8kNarLws=
+github.com/domainry/domainry-identity-sdk v0.1.54 h1:/xY1/u2DOojJODhY8Bw1NGkwaUSTngIcLXV81xbuGYc=
+github.com/domainry/domainry-identity-sdk v0.1.54/go.mod h1:8VsciWc+1j76bvs/GcGEzoeMdzsuXx5sGRt8kNarLws=
 github.com/domainry/domainry-monitoring-sdk v0.2.3 h1:aco6XGQm4K7LLCDBcL8IcTp+7k6KPkwotEtkRNgcR1U=
 github.com/domainry/domainry-monitoring-sdk v0.2.3/go.mod h1:3QUGVvzySu2DJ5Gs0/l5WvBCx6wZ9dBcEOJu1OeP0jk=
 github.com/domainry/domainry-monitoring-sdk v0.2.9 h1:JQ1ZywhNh0BP+hEDaNruPHEgw3byOC7WZjtitp9Bn5c=
@@ -72,6 +74,8 @@ github.com/domainry/domainry-orm v0.1.35 h1:hOsSN2JNnk3DhWSPoqub4tuevP7eO6NbLaB0
 github.com/domainry/domainry-orm v0.1.35/go.mod h1:gB/ooN737tsBYHbeHqCpngEprvdvZKp0Zygtzv+IPJY=
 github.com/domainry/domainry-orm v0.1.36 h1:b6j0jttPyt2z3GpmvTzS4kmEMFJ/z5tPehPZUpu75Ps=
 github.com/domainry/domainry-orm v0.1.36/go.mod h1:gB/ooN737tsBYHbeHqCpngEprvdvZKp0Zygtzv+IPJY=
+github.com/domainry/domainry-orm v0.1.37 h1:tY4cznkvZRkQXHF292SRzaSjl1xgutxbeUiWBkzH988=
+github.com/domainry/domainry-orm v0.1.37/go.mod h1:gB/ooN737tsBYHbeHqCpngEprvdvZKp0Zygtzv+IPJY=
 github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=
 github.com/dustin/go-humanize v1.0.1/go.mod h1:Mu1zIs6XwVuF/gI1OepvI0qD18qycQx+mFykh5fBlto=
 github.com/gabriel-vasile/mimetype v1.4.15 h1:05iP/CYtZ/w455R/KZM6rZ5ieAdh99UPtd+d3YzLmaI=

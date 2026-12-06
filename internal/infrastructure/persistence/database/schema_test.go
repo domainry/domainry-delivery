@@ -215,7 +215,7 @@ func TestSchemaMigrationsAreTheSamePhysicalBaseline(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(migrations) != 1 || migrations[0].Version != 1 || migrations[0].Baseline == nil {
+		if len(migrations) != 1 || migrations[0].Version != 1 || migrations[0].Baseline != nil {
 			t.Fatalf("%s migration baseline=%#v", driver, migrations)
 		}
 		statements, err := SchemaStatements(driver)

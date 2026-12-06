@@ -26,14 +26,6 @@ const (
 	TableFeatureAttachments = "feature_attachments"
 )
 
-func baselineTables() []string {
-	return []string{
-		TableProducts, TableProductRevisions, TableFeatures, TableFeatureRevisions,
-		TableRuns, TableDeliveryUnits, TableTestCases, TableQualityRuns,
-		TableReleaseChecks, TableReleases, TableReleaseAttempts, TableActivity, TableFeatureMessages, TableFeatureAttachments,
-	}
-}
-
 func OwnedTables() []string {
 	return schemaownership.Names(SchemaOwnership())
 }
@@ -343,12 +335,7 @@ func migrationsForRenderer(driver string, renderer baseSQLRenderer) ([]ormmigrat
 		return nil, err
 	}
 	statements = append(statements, archiveStatements...)
-	tables := make([]ormmigration.Table, 0, len(baselineTables()))
-	for _, table := range baselineTables() {
-		tables = append(tables, ormmigration.Table{Name: table})
-	}
 	return []ormmigration.Migration{{
 		Version: 1, Name: "delivery_relational_baseline", Statements: statements,
-		Baseline: &ormmigration.Baseline{Tables: tables},
 	}}, nil
 }
