@@ -9,6 +9,8 @@ import (
 
 	deliverysdk "github.com/domainry/domainry-delivery-sdk"
 	"github.com/domainry/domainry-delivery-sdk/modulehost"
+	actioncontract "github.com/domainry/domainry-foundation/action"
+	"github.com/domainry/domainry-foundation/modulehttp"
 
 	"github.com/domainry/domainry-delivery/internal/application"
 	"github.com/domainry/domainry-delivery/internal/domain"
@@ -18,6 +20,7 @@ import (
 	deliverydb "github.com/domainry/domainry-delivery/internal/infrastructure/persistence/database"
 	deliverymonitoring "github.com/domainry/domainry-delivery/internal/monitoring"
 	"github.com/domainry/domainry-delivery/internal/presentation"
+	httpapi "github.com/domainry/domainry-delivery/internal/transport/http"
 	"github.com/domainry/domainry-delivery/internal/utcjson"
 	monitoringmodulehost "github.com/domainry/domainry-monitoring-sdk/modulehost"
 )
@@ -52,17 +55,27 @@ func (factory *Factory) OpenModule(ctx context.Context, reference deliverysdk.Ap
 	if err != nil {
 		return nil, err
 	}
-	return &Binding{runtimeID: reference.RuntimeID, store: store, service: application.NewService(application.Ports{
+	service := application.NewService(application.Ports{
 		Products: store, Runs: store, Lifecycle: store, Conversations: store,
 		Attachments: attachments, AttachmentRecords: store,
-	}), monitoringProvider: provider}, nil
+	})
+	httpAdapter, err := httpapi.NewModuleAdapter(service, reference.RuntimeID)
+	if err != nil {
+		return nil, err
+	}
+	return &Binding{
+		runtimeID: reference.RuntimeID, store: store, service: service, monitoringProvider: provider,
+		httpAdapters: []modulehttp.Adapter{httpAdapter}, authorizationActions: httpapi.ModuleAuthorizationActions(),
+	}, nil
 }
 
 type Binding struct {
-	runtimeID          string
-	store              *deliverydb.Store
-	service            *application.Service
-	monitoringProvider monitoringmodulehost.Provider
+	runtimeID            string
+	store                *deliverydb.Store
+	service              *application.Service
+	monitoringProvider   monitoringmodulehost.Provider
+	httpAdapters         []modulehttp.Adapter
+	authorizationActions []actioncontract.ActionDefinition
 }
 
 func (binding *Binding) MonitoringProvider() monitoringmodulehost.Provider {
@@ -74,6 +87,18 @@ func (binding *Binding) MonitoringProvider() monitoringmodulehost.Provider {
 
 func (binding *Binding) Descriptor() deliverysdk.Descriptor {
 	return deliverysdk.NewDescriptor(deliverysdk.DeploymentModeModule, binding.runtimeID, presentation.SupportedLocales)
+}
+
+func (binding *Binding) HTTPAdapters() []modulehttp.Adapter {
+	return append([]modulehttp.Adapter(nil), binding.httpAdapters...)
+}
+
+func (binding *Binding) AuthorizationActions() ([]actioncontract.ActionDefinition, error) {
+	actions := make([]actioncontract.ActionDefinition, len(binding.authorizationActions))
+	for index := range binding.authorizationActions {
+		actions[index] = actioncontract.CloneDefinition(binding.authorizationActions[index])
+	}
+	return actions, nil
 }
 
 func (binding *Binding) Session(ctx context.Context, tenantID string) (deliverysdk.Session, error) {
@@ -210,6 +235,8 @@ func toSDKError(ctx context.Context, err error) error {
 
 var _ deliverysdk.Factory = (*Factory)(nil)
 var _ deliverysdk.Binding = (*Binding)(nil)
+var _ modulehttp.Provider = (*Binding)(nil)
+var _ actioncontract.Provider = (*Binding)(nil)
 var _ interface {
 	MonitoringProvider() monitoringmodulehost.Provider
 } = (*Binding)(nil)

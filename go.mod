@@ -12,10 +12,10 @@ require (
 	github.com/aws/aws-sdk-go-v2/config v1.33.6
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.113.4
 	github.com/domainry/domainry-delivery-sdk v0.1.38
-	github.com/domainry/domainry-foundation v0.2.39
+	github.com/domainry/domainry-foundation v0.2.40
 	github.com/domainry/domainry-identity-bridge v0.1.32
-	github.com/domainry/domainry-identity-sdk v0.1.50
-	github.com/domainry/domainry-monitoring-sdk v0.2.9
+	github.com/domainry/domainry-identity-sdk v0.1.52
+	github.com/domainry/domainry-monitoring-sdk v0.2.10
 	github.com/domainry/domainry-orm v0.1.36
 	github.com/gabriel-vasile/mimetype v1.4.15
 	go.opentelemetry.io/otel v1.45.0
