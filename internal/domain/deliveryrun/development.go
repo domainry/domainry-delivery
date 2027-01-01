@@ -232,6 +232,10 @@ func validateDeliveryUnitPayload(run *DeliveryRun, unit *DeliveryUnit, command C
 		}
 		return validateBackendGuideEvidenceForRun(run, payload.BackendGuide, payload.GitRevision)
 	}
+	if run.pendingDeploymentRepair(unit.ID) != nil && (payload.GitRevision == run.ExecutableRevision.CodeRevision ||
+		!evidenceRefsMatchRevision(payload.EvidenceRefs, payload.GitRevision)) {
+		return Invalid("deployment_repair_revision_invalid")
+	}
 	if payload.BackendGuide != nil {
 		return Invalid("backend_guide_evidence_unexpected")
 	}
@@ -271,7 +275,13 @@ func advanceDeliveryUnit(run *DeliveryRun, unit *DeliveryUnit, command string, p
 		setDeliveryUnitPhase(unit, DeliveryUnitComplete)
 		activateNextDeliveryUnit(run)
 	case commandGapReport:
-		routeDeliveryUnitGap(unit, payload.FailureOwner, repairTargetsFromDiagnostics(payload.Diagnostics, payload.FailureOwner))
+		targets := repairTargetsFromDiagnostics(payload.Diagnostics, payload.FailureOwner)
+		if attempt := run.pendingDeploymentRepair(unit.ID); attempt != nil {
+			// Keep the rejected implementation as evidence, then require the
+			// next submission to cover the original deployment faults as well.
+			targets = append(targets, attempt.repairTargets()...)
+		}
+		routeDeliveryUnitGap(unit, payload.FailureOwner, targets)
 	}
 }
 

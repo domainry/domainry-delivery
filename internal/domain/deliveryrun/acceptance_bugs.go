@@ -52,7 +52,7 @@ func triageAcceptanceBug(run *DeliveryRun, command Command, now time.Time) error
 	if run.Mode == DeliveryModeExistingSourceVerification {
 		return Invalid("historical_source_acceptance_read_only")
 	}
-	review, err := openAcceptanceReview(run)
+	review, err := readyAcceptanceReview(run)
 	if err != nil {
 		return err
 	}
@@ -93,12 +93,9 @@ func triageAcceptanceBug(run *DeliveryRun, command Command, now time.Time) error
 		if unit == nil {
 			return Invalid("acceptance_delivery_unit_missing")
 		}
-		bug.RetestCaseID = "T-" + bug.ID
-		run.TestCases = append(run.TestCases, TestCase{
-			ID: bug.RetestCaseID, FeatureID: unit.ID, Title: "Retest repaired bug: " + bug.Title,
-			Expected: "Reported behavior: " + bug.Description + " | Expected: " + bug.Expected + " | Previous actual: " + bug.Actual,
-			Revision: 1,
-		})
+		if err := bug.bindRetestCase(run, unit.ID); err != nil {
+			return err
+		}
 		routeDeliveryUnitGap(unit, payload.Owner, []developmentRepairTarget{{
 			SourceKind: "acceptance_bug",
 			SourceID:   bug.ID,
@@ -117,6 +114,29 @@ func triageAcceptanceBug(run *DeliveryRun, command Command, now time.Time) error
 	bug.UpdatedAt = now
 	appendAcceptanceEvent(review, command.Actor, bug.ID, "bug_triaged", payload.Note, review.CandidateGitRevision, payload.EvidenceRefs, now)
 	appendActivity(run, command.Actor, "acceptance_bug_triaged", bug.ID+" triaged", payload.Note, now)
+	return nil
+}
+
+// TestCases are immutable in storage. A second reproduction must reopen
+// the original repair without appending the same test case a second time.
+func (bug *AcceptanceBug) bindRetestCase(run *DeliveryRun, featureID string) error {
+	expected := TestCase{
+		ID: "T-" + bug.ID, FeatureID: featureID, Title: "Retest repaired bug: " + bug.Title,
+		Expected: "Reported behavior: " + bug.Description + " | Expected: " + bug.Expected + " | Previous actual: " + bug.Actual,
+		Revision: 1,
+	}
+	previous := findTestCase(run, expected.ID)
+	if bug.RetestCaseID != "" {
+		if bug.RetestCaseID != expected.ID || previous == nil || *previous != expected {
+			return Invalid("acceptance_bug_triage_invalid")
+		}
+		return nil
+	}
+	if previous != nil {
+		return Invalid("acceptance_bug_triage_invalid")
+	}
+	bug.RetestCaseID = expected.ID
+	run.TestCases = append(run.TestCases, expected)
 	return nil
 }
 
@@ -146,18 +166,7 @@ func markAcceptanceBugReady(run *DeliveryRun, command Command, now time.Time) er
 	if bug.Status != AcceptanceBugFixing || !ready || revision != payload.GitRevision || revision == review.CandidateGitRevision || run.ExecutableRevision == nil || run.ExecutableRevision.CodeRevision != revision || !allQualityPass(run, revision) || !evidenceRefsMatchRevision(payload.EvidenceRefs, revision) {
 		return Invalid("acceptance_bug_fix_not_ready")
 	}
-	review.CandidateGitRevision = revision
-	review.EnvironmentRevision = ""
-	review.EnvironmentRef = ""
-	review.RuntimeURL = ""
-	for index := range review.Bugs {
-		candidate := &review.Bugs[index]
-		if candidate.Status == AcceptanceBugFixing || candidate.Status == AcceptanceBugResolved {
-			candidate.Status = AcceptanceBugReadyForRetest
-			candidate.ReadyForRetestRevision = revision
-			candidate.UpdatedAt = now
-		}
-	}
+	review.changeCandidate(revision, now)
 	bug.EvidenceRefs = append(bug.EvidenceRefs, payload.EvidenceRefs...)
 	appendAcceptanceEvent(review, command.Actor, bug.ID, "fix_ready_for_retest", "Verified repair is ready for user retest.", revision, payload.EvidenceRefs, now)
 	appendActivity(run, command.Actor, "acceptance_bug_fix_ready", bug.ID+" ready for retest", revision, now)

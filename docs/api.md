@@ -126,6 +126,58 @@ Human commands:
 - `acceptance.confirm`
 - `release.prepare`, `release.approve`, `release.reconcile`
 
+For `acceptance.confirm`, send the reviewed `git_revision` and a nonempty
+`note`. The optional `effort` object records what the human acceptor reports
+for this decision. Supply at least one of `business_minutes`, `ai_repair_minutes`,
+`engineer_interventions` (count), or `engineer_minutes` as an unsigned 32-bit
+integer. Omit unknown values. Zero means a measured zero. Delivery stores
+these values on the corresponding `acceptance_confirmed` event alongside its
+actor, time and revision. They do not grant approval or affect release gates.
+
+For `release.deploy_result`, the trusted adapter reports `smoke_passed` when a
+temporary SQLite deployment passes its authenticated readiness check. Supply
+the release ID, environment and provider receipt without a launch URL. This
+closes the attempt and leaves the run in the release stage. It creates no
+installation. A manual deployment needs a new provider receipt and the current
+release gates. An existing live release cannot be replaced by a smoke result.
+
+For a failed deployment with `failure_kind=source`, the adapter supplies
+`failure_owner`, `delivery_unit_id` and the build diagnostics. Delivery opens
+repair tasks for that unit and clears the previous release checks. When the
+repaired revision passes QA, the same review reopens. Wait for a new preview
+of that revision, repeat any outstanding human retests and obtain a fresh
+`acceptance.confirm`. The previous decision, attachments and effort remain in
+the review history. After new checks pass, `release.reissue` can retain the
+approved release target. A platform failure on unchanged code does not open
+a source repair.
+
+For a source repair, submit a corrected snapshot and bind every implementation
+evidence reference to it with `workspace:<revision>#evidence:<path>`. Delivery
+rejects the failed revision and references to a different revision with
+`deployment_repair_revision_invalid`. If integrated verification returns the
+fix before the next executable is recorded, the original deployment repairs
+reopen alongside the verification gaps. Each item retains its earlier evidence.
+The next implementation submission appends evidence to all reopened items.
+After a new executable is recorded, a subsequent QA defect has its own repair.
+
+Read-only consumers can verify a `cloud_deployment` repair against the original
+source failure. For each error, join the routed `failure_owner` (currently
+`engineer`), diagnostic `code`, `category` and `path` in that order with one NUL
+byte between UTF-8 fields. Delivery trims the fields and rejects embedded NULs.
+The lowercase hex SHA-256 of the result is the item's `source_id`. Its ID is
+`<delivery_unit_id>:repair:implementation:cloud_deployment:<source_id>`.
+Repeated messages with the same identity map to one item. The diagnostic
+layer, message and remediation do not participate in this identity. Use the
+failed deployment attempt ID to distinguish separate occurrences.
+
+Use `release.reconcile` only for an unresolved `unknown` attempt. Supply
+`release_id`, `outcome` (`success` or `failure`) and a nonempty `receipt_ref`
+for the inspection. The attempt stores this reference as `review_ref` and
+retains the original provider `receipt_ref`. Success requires the current
+code, model, QA, acceptance, release checks and environment to match. Include
+`launch_url` if the provider omitted it. A recorded URL cannot be redirected
+by the inspection. Failure clears the launch URL.
+
 The server projection is authoritative for `available_actions` and
 `release_gates`. Clients must reread it immediately before a mutation and must
 not reproduce the state machine.
@@ -152,6 +204,23 @@ owner, code, category, and path, then creates or reopens only internal repair
 items in the owning phase. A repeated failure for the same diagnostic reuses
 the existing repair item. Only the owning phase and affected downstream gates
 are revalidated; the complete development sequence is not replayed.
+
+## Business retests
+
+A reproduced acceptance bug appends one immutable test case with ID
+`T-<bug ID>`. Reopening and reproducing the same issue reuses its case and
+repair item. The original frozen scenarios stay in order. A change to a
+delivery unit requires fresh QA for the affected feature, including its
+bug-specific cases. Already passing cases from unaffected units remain scoped
+to their original verification.
+
+After independent QA, the system records `acceptance.bug.fix.ready` and
+registers the new environment. Until the handoff completes, user decisions
+cannot target the previous environment. A pending retest follows the new
+candidate even when QA could not reproduce the original report. A business
+acceptor may use `acceptance.bug.resolve` or `acceptance.bug.reopen` on a case
+ready for retest. Only the business acceptor may confirm after all reports have
+been resolved. Clients must use the latest projected actions and revision.
 
 ## Command envelope and replay
 

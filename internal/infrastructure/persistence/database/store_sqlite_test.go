@@ -551,9 +551,27 @@ func TestDeliveryStartAndSuccessfulInstallAreAtomic(t *testing.T) {
 		"git_revision": verifiedGitRevision, "environment_ref": "acceptance://" + run.ID + "/" + verifiedGitRevision,
 		"runtime_url": "http://127.0.0.1:4173",
 	})
-	run = dispatchRunCommand(t, ctx, service, run, "acceptance-confirm", delivery.Actor{ID: "m-business", Kind: delivery.ActorHuman}, "acceptance.confirm", map[string]any{
+	acceptor := delivery.Actor{ID: "m-business", Kind: delivery.ActorHuman}
+	confirmation := map[string]any{
 		"git_revision": verifiedGitRevision, "note": "Business outcome is accepted.",
-	})
+		"effort": map[string]any{"business_minutes": 8, "engineer_interventions": 0, "ai_repair_minutes": 3},
+	}
+	original := run
+	run = dispatchRunCommand(t, ctx, service, original, "acceptance-confirm", acceptor, "acceptance.confirm", confirmation)
+	replay := dispatchRunCommand(t, ctx, service, original, "acceptance-confirm", acceptor, "acceptance.confirm", confirmation)
+	readRun := application.WithTrustedPrincipal(ctx, run.TenantID, acceptor, application.PermissionDeliveryRunRead)
+	loaded, err := service.Get(readRun, run.TenantID, run.ID)
+	if err != nil || replay.Revision != run.Revision || loaded.Revision != run.Revision ||
+		len(loaded.AcceptanceReview.Events) != len(original.AcceptanceReview.Events)+1 {
+		t.Fatalf("confirmation retry changed the review: %v", err)
+	}
+	event := loaded.AcceptanceReview.Events[len(loaded.AcceptanceReview.Events)-1]
+	wantEffort := &deliveryrun.AcceptanceEffort{
+		BusinessMinutes: new(uint32(8)), EngineerInterventions: new(uint32(0)), AIRepairMinutes: new(uint32(3)),
+	}
+	if event.Kind != "acceptance_confirmed" || !reflect.DeepEqual(event.Effort, wantEffort) {
+		t.Fatalf("stored effort differs from submission: %+v", event.Effort)
+	}
 	run = dispatchRunCommand(t, ctx, service, run, "release-checks", delivery.Actor{ID: "op-agent", Kind: delivery.ActorAgent}, "release_checks.replace", map[string]any{
 		"environment_ref": "env://production/greenfit",
 		"checks":          []map[string]any{{"id": "RC-01", "title": "Production configuration and rollback path verified", "required": true}},
@@ -568,6 +586,28 @@ func TestDeliveryStartAndSuccessfulInstallAreAtomic(t *testing.T) {
 	run = dispatchRunCommand(t, ctx, service, run, "release-approve", delivery.Actor{ID: "m-release", Kind: delivery.ActorHuman}, "release.approve", map[string]any{
 		"release_id": "REL-001",
 	})
+	readContext := application.WithTrustedPrincipal(ctx, product.TenantID, delivery.Actor{ID: "reader", Kind: delivery.ActorHuman}, application.PermissionProductRead)
+	beforeSmoke, err := service.GetProduct(readContext, product.TenantID, product.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved := run
+	adapter := delivery.Actor{ID: "deployment-adapter", Kind: delivery.ActorSystem}
+	probe := map[string]any{
+		"release_id": "REL-001", "outcome": "smoke_passed", "environment_ref": "env://production/greenfit",
+		"receipt_ref": "deployment://greenfit/smoke",
+	}
+	run = dispatchRunCommand(t, ctx, service, approved, "sqlite-probe", adapter, "release.deploy_result", probe)
+	repeated := dispatchRunCommand(t, ctx, service, approved, "sqlite-probe", adapter, "release.deploy_result", probe)
+	smokeRun, err := service.Get(readRun, run.TenantID, run.ID)
+	if err != nil || smokeRun.Stage != deliveryrun.StageRelease || run.Revision != repeated.Revision || smokeRun.Revision != run.Revision ||
+		len(smokeRun.Releases[0].DeploymentAttempts) != 1 || smokeRun.Releases[0].Status != deliveryrun.ReleaseSmokePassed {
+		t.Fatalf("smoke receipt was lost or repeated: %v", err)
+	}
+	afterSmoke, err := service.GetProduct(readContext, product.TenantID, product.ID)
+	if err != nil || !reflect.DeepEqual(beforeSmoke, afterSmoke) {
+		t.Fatalf("temporary verification changed the installed product: %v", err)
+	}
 	deploymentCommand := delivery.Command{
 		ClientID: "run-command-deploy-success", ExpectedRevision: run.Revision,
 		Actor: delivery.Actor{ID: "deployment-adapter", Kind: delivery.ActorSystem}, Type: "release.deploy_result",
@@ -578,10 +618,10 @@ func TestDeliveryStartAndSuccessfulInstallAreAtomic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.Stage != deliveryrun.StageLive || run.Releases[0].CodeRevision != verifiedGitRevision || run.Releases[0].DeploymentAttempts[0].ReceiptRef != "deployment://greenfit/1.1.0" {
+	if run.Stage != deliveryrun.StageLive || run.Releases[0].CodeRevision != verifiedGitRevision || len(run.Releases[0].DeploymentAttempts) != 2 ||
+		run.Releases[0].DeploymentAttempts[0].ReceiptRef != "deployment://greenfit/smoke" || run.Releases[0].DeploymentAttempts[1].ReceiptRef != "deployment://greenfit/1.1.0" {
 		t.Fatalf("successful deployment lost release evidence: %#v", run.Releases[0])
 	}
-	readContext := application.WithTrustedPrincipal(ctx, product.TenantID, delivery.Actor{ID: "reader", Kind: delivery.ActorHuman}, application.PermissionProductRead)
 	installedProduct, err := service.GetProduct(readContext, product.TenantID, product.ID)
 	if err != nil {
 		t.Fatal(err)

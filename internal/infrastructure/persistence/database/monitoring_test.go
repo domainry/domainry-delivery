@@ -33,6 +33,10 @@ func TestDeliveryMonitoringSnapshotUsesDurableLifecycleFacts(t *testing.T) {
 		ID: "monitoring-run", TenantID: "monitoring-tenant", Code: "RUN", Stage: deliveryrun.StageRelease, Revision: 1,
 		Product: deliveryrun.ProductSnapshot{ID: "monitoring-product"}, CreatedAt: now.Add(-time.Hour), UpdatedAt: now,
 		Releases: []deliveryrun.Release{
+			{ID: "REL-004", Version: "1.0.2", CodeRevision: strings.Repeat("e", 40), ProductRevision: 3,
+				ProductRevisionRef: "product://revision/3", ModelSHA256: strings.Repeat("f", 64), EnvironmentRef: "environment://production",
+				Status: deliveryrun.ReleaseSmokePassed, CreatedAt: now.Add(-5 * time.Minute),
+				DeploymentAttempts: []deliveryrun.DeploymentAttempt{{ID: "ATT-004", Outcome: deliveryrun.DeploymentSmokePassed, StartedAt: now.Add(-2 * time.Minute), ResolvedAt: &resolved}}},
 			{ID: "REL-001", Version: "1.0.0", CodeRevision: strings.Repeat("a", 40), ProductRevision: 1, ProductRevisionRef: "product://revision/1", ModelSHA256: strings.Repeat("b", 64), EnvironmentRef: "environment://production", Status: deliveryrun.ReleaseLive, CreatedAt: now.Add(-5 * time.Minute), DeploymentAttempts: []deliveryrun.DeploymentAttempt{{ID: "ATT-001", Outcome: deliveryrun.DeploymentSuccess, StartedAt: now.Add(-2 * time.Minute), ResolvedAt: &resolved}}},
 			{ID: "REL-002", Status: deliveryrun.ReleaseNeedsReconciliation, CreatedAt: now.Add(-30 * time.Minute), DeploymentAttempts: []deliveryrun.DeploymentAttempt{{ID: "ATT-002", Outcome: deliveryrun.DeploymentUnknown, StartedAt: unknownStarted}}},
 			{ID: "REL-003", Version: "1.0.1", CodeRevision: strings.Repeat("c", 40), ProductRevision: 2, ProductRevisionRef: "product://revision/2", ModelSHA256: strings.Repeat("d", 64), EnvironmentRef: "environment://production", Status: deliveryrun.ReleaseFailed, CreatedAt: now.Add(-4 * time.Minute), DeploymentAttempts: []deliveryrun.DeploymentAttempt{{ID: "ATT-003", Outcome: deliveryrun.DeploymentFailure, StartedAt: now.Add(-2 * time.Minute), ResolvedAt: &resolved}}},
@@ -49,7 +53,7 @@ func TestDeliveryMonitoringSnapshotUsesDurableLifecycleFacts(t *testing.T) {
 	if snapshot.FeatureBacklog != 1 || snapshot.FeatureArrivals != 1 || snapshot.FeatureStarts != 1 || !snapshot.OldestFeatureQueuedAt.Equal(oldQueued) {
 		t.Fatalf("feature lifecycle aggregate is wrong: %#v", snapshot)
 	}
-	if snapshot.ReleaseTotal != 3 || snapshot.ReleaseArtifactInvalid != 1 || snapshot.ReconciliationBacklog != 1 || !snapshot.OldestReconciliationAt.Equal(unknownStarted) {
+	if snapshot.ReleaseTotal != 4 || snapshot.ReleaseArtifactInvalid != 1 || snapshot.ReconciliationBacklog != 1 || !snapshot.OldestReconciliationAt.Equal(unknownStarted) {
 		t.Fatalf("release integrity aggregate is wrong: %#v", snapshot)
 	}
 	if snapshot.DeploymentTotal != 2 || snapshot.DeploymentGood != 1 || snapshot.DeploymentBad != 1 {

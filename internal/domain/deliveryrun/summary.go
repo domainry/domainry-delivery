@@ -137,5 +137,5 @@ func stageAtLeast(stage, expected Stage) bool {
 
 func actionableReleaseStatus(status ReleaseStatus) bool {
 	return status == ReleaseApproved || status == ReleaseCancelled || status == ReleaseFailed ||
-		status == ReleaseLive || status == ReleaseUnpublished || status == ReleaseNeedsReconciliation
+		status == ReleaseLive || status == ReleaseUnpublished || status == ReleaseNeedsReconciliation || status == ReleaseSmokePassed
 }

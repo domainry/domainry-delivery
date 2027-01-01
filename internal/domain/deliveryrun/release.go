@@ -22,11 +22,8 @@ func releaseActions(run *DeliveryRun) []AvailableAction {
 			return []AvailableAction{catalogAction(commandReleaseApprove, release.ID)}
 		case ReleaseApproved, ReleaseCancelled:
 			return []AvailableAction{catalogAction(commandReleaseDeployResult, release.ID)}
-		case ReleaseFailed:
-			if len(release.DeploymentAttempts) == 0 || release.DeploymentAttempts[len(release.DeploymentAttempts)-1].FailureKind != deploymentFailurePlatform {
-				continue
-			}
-			if ensureReleaseStillValid(run, release) == nil {
+		case ReleaseFailed, ReleaseSmokePassed:
+			if release.canRetryDeployment() && ensureReleaseStillValid(run, release) == nil {
 				return []AvailableAction{catalogAction(commandReleaseDeployResult, release.ID)}
 			}
 		case ReleaseNeedsReconciliation:
@@ -189,6 +186,11 @@ func ensureReleaseStillValid(run *DeliveryRun, release *Release) error {
 	}
 	if !allRequiredReleaseChecksPass(run) {
 		return Invalid("release_checks_incomplete")
+	}
+	for _, check := range run.ReleaseChecks {
+		if check.EnvironmentRef != release.EnvironmentRef {
+			return Invalid("release_check_environment_mismatch")
+		}
 	}
 	return nil
 }

@@ -102,7 +102,8 @@ func (store *Store) releaseMonitoringSnapshot(ctx context.Context) (releaseMonit
 type deploymentMonitoring struct{ total, good, bad int64 }
 
 func (store *Store) deploymentMonitoringSnapshot(ctx context.Context, now time.Time) (deploymentMonitoring, error) {
-	resolved := ormquery.And(ormquery.IsNotNull("resolved_at"), ormquery.GreaterThanOrEqual("resolved_at", now.Add(-monitoringmodel.ObservationWindow).UnixMilli()))
+	resolved := ormquery.And(ormquery.IsNotNull("resolved_at"), ormquery.NotEqual("outcome", deliveryrun.DeploymentSmokePassed),
+		ormquery.GreaterThanOrEqual("resolved_at", now.Add(-monitoringmodel.ObservationWindow).UnixMilli()))
 	good := ormquery.And(resolved, ormquery.In("outcome", deliveryrun.DeploymentSuccess, deliveryrun.DeploymentUnpublished))
 	bad := ormquery.And(resolved, ormquery.In("outcome", deliveryrun.DeploymentFailure, deliveryrun.DeploymentCancelled, deliveryrun.DeploymentUnknown))
 	statement, arguments, err := ormquery.NewSelectBuilder(store.renderer, TableReleaseAttempts).Projections(

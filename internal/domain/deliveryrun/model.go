@@ -203,15 +203,25 @@ type AcceptanceBug struct {
 	UpdatedAt               time.Time           `json:"updated_at"`
 }
 
+// AcceptanceEffort is reported by the acceptor for this confirmation.
+// A missing measurement and an explicitly measured zero are distinct.
+type AcceptanceEffort struct {
+	BusinessMinutes       *uint32 `json:"business_minutes,omitempty"`
+	AIRepairMinutes       *uint32 `json:"ai_repair_minutes,omitempty"`
+	EngineerInterventions *uint32 `json:"engineer_interventions,omitempty"`
+	EngineerMinutes       *uint32 `json:"engineer_minutes,omitempty"`
+}
+
 type AcceptanceEvent struct {
-	ID           string    `json:"id"`
-	BugID        string    `json:"bug_id,omitempty"`
-	Kind         string    `json:"kind"`
-	Note         string    `json:"note"`
-	GitRevision  string    `json:"git_revision,omitempty"`
-	EvidenceRefs []string  `json:"evidence_refs"`
-	ActorID      string    `json:"actor_id"`
-	OccurredAt   time.Time `json:"occurred_at"`
+	Effort       *AcceptanceEffort `json:"effort,omitempty"`
+	ID           string            `json:"id"`
+	BugID        string            `json:"bug_id,omitempty"`
+	Kind         string            `json:"kind"`
+	Note         string            `json:"note"`
+	GitRevision  string            `json:"git_revision,omitempty"`
+	EvidenceRefs []string          `json:"evidence_refs"`
+	ActorID      string            `json:"actor_id"`
+	OccurredAt   time.Time         `json:"occurred_at"`
 }
 
 type ReleaseStatus string
@@ -220,6 +230,7 @@ const (
 	ReleaseDraft               ReleaseStatus = "draft"
 	ReleaseApproved            ReleaseStatus = "approved"
 	ReleaseCancelled           ReleaseStatus = "cancelled"
+	ReleaseSmokePassed         ReleaseStatus = "smoke_passed"
 	ReleaseUnpublished         ReleaseStatus = "unpublished"
 	ReleaseLive                ReleaseStatus = "live"
 	ReleaseFailed              ReleaseStatus = "failed"
@@ -232,6 +243,7 @@ const (
 	DeploymentSuccess     DeploymentOutcome = "success"
 	DeploymentFailure     DeploymentOutcome = "failure"
 	DeploymentCancelled   DeploymentOutcome = "cancelled"
+	DeploymentSmokePassed DeploymentOutcome = "smoke_passed"
 	DeploymentUnpublished DeploymentOutcome = "unpublished"
 	DeploymentUnknown     DeploymentOutcome = "unknown"
 )
@@ -242,6 +254,7 @@ type DeploymentAttempt struct {
 	EnvironmentRef string            `json:"environment_ref"`
 	LaunchURL      string            `json:"launch_url,omitempty"`
 	ReceiptRef     string            `json:"receipt_ref,omitempty"`
+	ReviewRef      string            `json:"review_ref,omitempty"`
 	FailureKind    string            `json:"failure_kind,omitempty"`
 	FailureOwner   string            `json:"failure_owner,omitempty"`
 	DeliveryUnitID string            `json:"delivery_unit_id,omitempty"`

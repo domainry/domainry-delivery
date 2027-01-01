@@ -7,6 +7,41 @@ import (
 	delivery "github.com/domainry/domainry-delivery/internal/domain/deliveryrun"
 )
 
+func TestDeploymentRepairBindsImplementationToCorrectedSnapshot(t *testing.T) {
+	for _, fault := range []string{"code", "category", "path", "same-revision", "old-evidence"} {
+		t.Run(fault, func(t *testing.T) {
+			run := approvedDeployment(t)
+			adapter := delivery.Actor{ID: "deployment-adapter", Kind: delivery.ActorSystem}
+			payload := deploymentReceipt(&run, "failure", "deployment://build-failed")
+			payload["failure_kind"], payload["failure_owner"] = "source", "engineer"
+			payload["delivery_unit_id"] = run.DeliveryUnits[0].ID
+			diagnostic := map[string]string{"code": "build", "severity": "error", "path": "cmd/main.go",
+				"message": "Compilation failed", "owner": "backend", "category": "compiler"}
+			payload["diagnostics"] = []map[string]string{diagnostic}
+			if fault == "code" || fault == "category" || fault == "path" {
+				diagnostic[fault] += "\x00extra"
+				assertCode(t, apply(&run, adapter, "release.deploy_result", payload), "deployment_failure_diagnostics_invalid")
+				if len(run.Releases[0].DeploymentAttempts) != 0 || len(run.DeliveryUnits[0].DevelopmentRepairItems) != 0 {
+					t.Fatal("ambiguous diagnostic created a repair")
+				}
+				return
+			}
+			mustApply(t, &run, adapter, "release.deploy_result", payload)
+			old, revision := run.Releases[0].CodeRevision, strings.Repeat("d", 40)
+			if fault == "same-revision" {
+				revision = old
+			}
+			assertCode(t, apply(&run, agent("rd-agent"), "delivery_unit.implementation.complete", map[string]any{
+				"delivery_unit_id": run.ActiveDeliveryUnitID, "phase": "implementation", "git_revision": revision,
+				"summary": "Fixed", "evidence_refs": []string{"workspace:" + old + "#evidence:implementation.json"},
+			}), "deployment_repair_revision_invalid")
+			if unit := run.DeliveryUnits[0]; unit.Phase != delivery.DeliveryUnitImplementation || len(unit.DevelopmentRepairItems[0].Evidence) != 0 {
+				t.Fatal("invalid submission completed the repair")
+			}
+		})
+	}
+}
+
 func TestFailedSourceDeploymentRoutesOnlyTheOwningPhaseBackToRDAgent(t *testing.T) {
 	for _, initialStatus := range []string{"approved", "live"} {
 		t.Run(initialStatus, func(t *testing.T) {
@@ -87,8 +122,30 @@ func TestFailedSourceDeploymentRoutesOnlyTheOwningPhaseBackToRDAgent(t *testing.
 				t.Fatalf("deployment repair did not enter targeted testing: stage=%s required=%#v", run.Stage, run.ExecutableRevision.RequiredTestCaseIDs)
 			}
 			passIndependentQuality(t, &run)
-			if run.Stage != delivery.StageRelease || run.AcceptanceReview.Status != delivery.AcceptanceReviewAccepted || len(run.AcceptanceReview.Bugs) != 0 {
-				t.Fatalf("targeted testing did not return the deployment repair to release: stage=%s acceptance=%#v", run.Stage, run.AcceptanceReview)
+			review := run.AcceptanceReview
+			if run.Stage != delivery.StageAcceptance || review.Status != delivery.AcceptanceReviewOpen ||
+				review.CandidateGitRevision != repairedRevision || review.EnvironmentRevision != "" ||
+				review.EnvironmentRef != "" || review.RuntimeURL != "" || review.AcceptedAt != nil || review.AcceptedBy != "" {
+				t.Fatalf("source repair inherited approval of %s: stage=%s candidate=%s", revision, run.Stage, review.CandidateGitRevision)
+			}
+			projection = delivery.ProjectionFor(run)
+			if !hasProjectedAction(projection, "acceptance.environment.ready", review.ID) ||
+				hasProjectedAction(projection, "release.reissue", releaseID) || hasProjectedAction(projection, "release_checks.replace", "") {
+				t.Fatalf("expected a new preview before reissue: %+v", projection.Workflow.AvailableActions)
+			}
+			assertCode(t, apply(&run, verifier, "release.reissue", map[string]any{"release_id": releaseID}), "release_reissue_not_ready")
+			assertCode(t, apply(&run, verifier, "acceptance.environment.ready", map[string]any{
+				"git_revision": revision, "environment_ref": "old", "runtime_url": "http://127.0.0.1:4173",
+			}), "acceptance_environment_invalid")
+			readyAcceptanceEnvironment(t, &run)
+			assertCode(t, apply(&run, human("m-business"), "acceptance.confirm", map[string]any{
+				"git_revision": revision, "note": "Old sign-off",
+			}), "acceptance_not_confirmable")
+			mustApply(t, &run, human("m-business"), "acceptance.confirm", map[string]any{
+				"git_revision": repairedRevision, "note": "Reviewed the repaired source.",
+			})
+			if run.Stage != delivery.StageRelease || review.Status != delivery.AcceptanceReviewAccepted || len(review.Bugs) != 0 {
+				t.Fatalf("renewed business acceptance did not release the repair: stage=%s", run.Stage)
 			}
 			mustApply(t, &run, agent("op-agent"), "release_checks.replace", map[string]any{
 				"environment_ref": "production",
@@ -207,6 +264,14 @@ func TestDeploymentRepairThatFindsProductDefectReopensAcceptance(t *testing.T) {
 	})
 
 	productRevision := strings.Repeat("c", 40)
+	productAttempt := strings.Repeat("d", 40)
+	advanceUnitAtRevision(t, &run, agent("rd-agent"), "delivery_unit.implementation.complete", "implementation", productAttempt)
+	reportGap(t, &run, "engineer", "verification", productAttempt)
+	previous := run.DeliveryUnits[0].DevelopmentRepairItems[0]
+	if previous.SourceKind != "cloud_deployment" || previous.Status != delivery.DevelopmentTodoCompleted ||
+		len(previous.Evidence) != 1 || previous.Evidence[0].GitRevision != deploymentRevision {
+		t.Fatal("a later QA repair reopened the historical deployment")
+	}
 	advanceUnitAtRevision(t, &run, agent("rd-agent"), "delivery_unit.implementation.complete", "implementation", productRevision)
 	advanceUnitAtRevision(t, &run, verifier, "delivery_unit.verify", "verification", productRevision)
 	mustApply(t, &run, agent("rd-agent"), "product_revision.record", map[string]any{

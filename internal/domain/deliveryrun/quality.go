@@ -236,17 +236,10 @@ func requiredQualityCaseIDs(run *DeliveryRun, revision string) []string {
 				continue
 			}
 			switch repair.SourceKind {
-			case "quality_case":
-				foundTargetedRepair = true
-				required[repair.SourceID] = true
-			case "acceptance_bug":
-				foundTargetedRepair = true
-				if run.AcceptanceReview != nil {
-					if bug := findAcceptanceBug(run.AcceptanceReview, repair.SourceID); bug != nil && bug.RetestCaseID != "" {
-						required[bug.RetestCaseID] = true
-					}
-				}
-			case "cloud_deployment":
+			case "quality_case", "acceptance_bug", "cloud_deployment":
+				// A repaired unit can change any scenario for that feature.
+				// Keep the original scenarios and each bug-specific retest
+				// on the same executable, without replaying unrelated units.
 				foundTargetedRepair = true
 				for _, testCase := range run.TestCases {
 					if testCase.FeatureID == unit.ID {
