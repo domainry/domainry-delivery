@@ -164,6 +164,17 @@ func TestFailedSourceDeploymentRoutesOnlyTheOwningPhaseBackToRDAgent(t *testing.
 				t.Fatalf("replacement Release did not retain the approved target on the repaired revision: %#v", run.Releases)
 			}
 			replacementID := run.Releases[1].ID
+			// A platform failure on the replacement must not reissue the
+			// earlier source repair again. Retry this same approved target.
+			mustApply(t, &run, verifier, "release.deploy_result", map[string]any{
+				"release_id": replacementID, "outcome": "failure", "environment_ref": "production",
+				"receipt_ref": "verdent://deployments/deploy-1/versions/platform-retry", "failure_kind": "platform",
+			})
+			projection = delivery.ProjectionFor(run)
+			if !hasProjectedAction(projection, "release.deploy_result", replacementID) || hasProjectedAction(projection, "release.reissue", releaseID) {
+				t.Fatalf("platform retry targeted a superseded release: %#v", projection.Workflow.AvailableActions)
+			}
+			assertCode(t, apply(&run, verifier, "release.reissue", map[string]any{"release_id": releaseID}), "release_reissue_source_invalid")
 			mustApply(t, &run, delivery.Actor{ID: "deployment-adapter", Kind: delivery.ActorSystem}, "release.deploy_result", map[string]any{
 				"release_id": replacementID, "outcome": "failure", "environment_ref": "production",
 				"launch_url": "", "receipt_ref": "verdent://deployments/deploy-1/versions/version-2",

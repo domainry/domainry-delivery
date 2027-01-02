@@ -61,7 +61,7 @@ func SchemaOwnership() []schemaownership.Table {
 		dependent(TableReleaseAttempts, []string{"tenant_id", "run_id", "release_id", "attempt_id"}, "bounded monitoring aggregate by terminal time", "run deletion removes deployment attempts"),
 		dependent(TableActivity, []string{"tenant_id", "run_id", "event_id"}, "tenant run activity", "run deletion removes activity"),
 		entity(TableFeatureMessages, "message_id", "delmsg", "tenant product feature message cursor", "tenant deletion removes archived feature messages"),
-		entity(TableFeatureAttachments, "attachment_id", "delatt", "tenant product feature attachment identity", "tenant deletion removes attachment metadata and objects"),
+		entity(TableFeatureAttachments, "attachment_id", "delatt", "tenant product and typed attachment owner", "tenant deletion removes attachment metadata and objects"),
 	}
 }
 
@@ -106,8 +106,10 @@ func archiveSchemaStatements(driver string, renderer baseSQLRenderer) ([]string,
 	attachment, attachmentArguments, err := ormschema.NewTableWithRequiredColumns(named, TableFeatureAttachments, physicalID()).IfNotExists().Columns(
 		requiredColumn("tenant_id", ormschema.TextKey(191)),
 		requiredColumn("product_id", ormschema.TextKey(191)),
-		requiredColumn("feature_id", ormschema.TextKey(191)),
-		requiredColumn("attachment_id", ormschema.TextKey(191)),
+		requiredColumn("owner_kind", ormschema.TextKey(16)),
+		requiredColumn("owner_id", ormschema.TextKey(191)),
+		requiredColumn("build_id", ormschema.TextKey(191)),
+		requiredColumn("attachment_id", ormschema.TextKey(64)),
 		requiredColumn("filename", ormschema.LongText()),
 		requiredColumn("content_type", ormschema.TextKey(191)),
 		requiredColumn("bytes", ormschema.BigInt()),
@@ -120,7 +122,7 @@ func archiveSchemaStatements(driver string, renderer baseSQLRenderer) ([]string,
 		requiredColumn("created_by", ormschema.TextKey(191)),
 		requiredColumn("device_id", ormschema.TextKey(191)),
 		requiredColumn("created_at", ormschema.BigInt()),
-	).PrimaryKey("id").Unique("attachment_id").Unique("tenant_id", "product_id", "feature_id", "attachment_id").Build()
+	).PrimaryKey("id").Unique("attachment_id").Unique("tenant_id", "product_id", "owner_kind", "owner_id", "attachment_id").Build()
 	if err != nil || len(attachmentArguments) != 0 {
 		return nil, fmt.Errorf("build Feature attachment table: %w", err)
 	}

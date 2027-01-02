@@ -28,19 +28,7 @@ func validateDeploymentFailureRouting(run *DeliveryRun, outcome DeploymentOutcom
 		return Invalid("deployment_failure_routing_invalid")
 	}
 	for index := range diagnostics {
-		diagnostic := &diagnostics[index]
-		diagnostic.Code = strings.TrimSpace(diagnostic.Code)
-		diagnostic.Severity = strings.TrimSpace(diagnostic.Severity)
-		diagnostic.Path = strings.TrimSpace(diagnostic.Path)
-		diagnostic.Message = strings.TrimSpace(diagnostic.Message)
-		diagnostic.Owner = strings.TrimSpace(diagnostic.Owner)
-		diagnostic.Category = strings.TrimSpace(diagnostic.Category)
-		diagnostic.Remediation = strings.TrimSpace(diagnostic.Remediation)
-		// The public repair identity uses NUL separators between these fields.
-		if strings.ContainsRune(diagnostic.Code, 0) || strings.ContainsRune(diagnostic.Category, 0) || strings.ContainsRune(diagnostic.Path, 0) {
-			return Invalid("deployment_failure_diagnostics_invalid")
-		}
-		if diagnostic.Code == "" || len(diagnostic.Code) > 128 || diagnostic.Severity != "error" || diagnostic.Path == "" || len(diagnostic.Path) > 1024 || diagnostic.Message == "" || len(diagnostic.Message) > 2000 || diagnostic.Owner == "" || len(diagnostic.Owner) > 128 || diagnostic.Category == "" || len(diagnostic.Category) > 128 || len(diagnostic.Remediation) > 2000 {
+		if !diagnostics[index].normalizeRepair() {
 			return Invalid("deployment_failure_diagnostics_invalid")
 		}
 	}

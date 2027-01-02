@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/domainry/domainry-delivery/internal/domain"
+	"github.com/domainry/domainry-delivery/internal/domain/attachment"
 	"github.com/domainry/domainry-delivery/internal/domain/conversation"
 	"github.com/domainry/domainry-foundation/entityid"
 )
@@ -51,8 +52,8 @@ func (service *Service) AppendFeatureMessage(ctx context.Context, tenantID, prod
 		SourceID: conversation.SourceID(conversationID, messageID), CreatedBy: actor.ID, DeviceID: input.DeviceID,
 		CreatedAt: service.now().UnixMilli(),
 	}
-	if _, err := service.ports.Conversations.GetMessage(ctx, tenantID, productID, featureID, message.ID); err == nil {
-		return service.ports.Conversations.PutMessage(ctx, tenantID, productID, featureID, message)
+	if saved, err := service.ports.Conversations.GetMessage(ctx, tenantID, productID, featureID, message.ID); err == nil {
+		return saved.Replay(message)
 	} else if !isNotFound(err) {
 		return conversation.Message{}, err
 	}
@@ -60,7 +61,7 @@ func (service *Service) AppendFeatureMessage(ctx context.Context, tenantID, prod
 		if !conversation.ValidID(id) {
 			return conversation.Message{}, domain.Invalid("request_invalid")
 		}
-		metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, productID, featureID, id)
+		metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, productID, attachment.ForFeature(featureID), id)
 		if err != nil || !metadata.Active {
 			return conversation.Message{}, domain.Invalid("feature_source_reference_unverified")
 		}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	commanddomain "github.com/domainry/domainry-delivery/internal/domain/command"
+	"github.com/domainry/domainry-delivery/internal/domain/conversation"
 )
 
 func openFeatureDiscovery(product *Product, command Command, now time.Time) error {
@@ -15,9 +16,12 @@ func openFeatureDiscovery(product *Product, command Command, now time.Time) erro
 	if err := decode(command.Payload, &payload); err != nil {
 		return err
 	}
-	payload.FeatureID = strings.TrimSpace(payload.FeatureID)
-	if payload.FeatureID == "" {
+	if strings.TrimSpace(payload.FeatureID) == "" {
 		return Invalid("feature_identity_incomplete")
+	}
+	// Messages and attachments must be able to address the exact draft ID.
+	if !conversation.ValidID(payload.FeatureID) {
+		return Invalid("feature_id_invalid")
 	}
 	if FindFeature(product, payload.FeatureID) != nil {
 		return Invalid("feature_id_duplicate")
@@ -79,7 +83,6 @@ func replaceFeatureDiscovery(product *Product, command Command, now time.Time) e
 	if err := decode(command.Payload, &payload); err != nil {
 		return err
 	}
-	payload.FeatureID = strings.TrimSpace(payload.FeatureID)
 	payload.Code = strings.TrimSpace(payload.Code)
 	payload.Title = strings.TrimSpace(payload.Title)
 	payload.Summary = strings.TrimSpace(payload.Summary)
@@ -89,8 +92,11 @@ func replaceFeatureDiscovery(product *Product, command Command, now time.Time) e
 	payload.SourceCoverage = normalizeFeatureSourceCoverage(payload.SourceCoverage)
 	payload.Decisions = normalizeFeatureDecisions(payload.Decisions)
 	payload.Source = normalizeFeatureSource(payload.Source)
-	if payload.FeatureID == "" || payload.Code == "" {
+	if strings.TrimSpace(payload.FeatureID) == "" || payload.Code == "" {
 		return Invalid("feature_identity_incomplete")
+	}
+	if !conversation.ValidID(payload.FeatureID) {
+		return Invalid("feature_id_invalid")
 	}
 	if payload.BaselineProductRevision == 0 || payload.BaselineProductRevision != product.CurrentDefinitionRevision {
 		return Invalid("feature_baseline_stale")

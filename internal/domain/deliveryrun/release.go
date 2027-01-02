@@ -6,6 +6,29 @@ import (
 	"time"
 )
 
+// Releases are appended in approval workflow order. A retry appends an
+// attempt to the current release. Older releases are immutable history even
+// when they refer to exactly the same executable and environment.
+func (run *DeliveryRun) currentRelease() *Release {
+	if len(run.Releases) == 0 {
+		return nil
+	}
+	return &run.Releases[len(run.Releases)-1]
+}
+
+func (run *DeliveryRun) releaseForCommand(id string) (*Release, error) {
+	current := run.currentRelease()
+	if current != nil && current.ID == id {
+		return current, nil
+	}
+	for i := range run.Releases {
+		if run.Releases[i].ID == id {
+			return nil, Invalid("release_stale")
+		}
+	}
+	return nil, NotFound("Release", id)
+}
+
 func releaseActions(run *DeliveryRun) []AvailableAction {
 	if run.Stage != StageRelease {
 		return []AvailableAction{}
@@ -15,8 +38,7 @@ func releaseActions(run *DeliveryRun) []AvailableAction {
 			return []AvailableAction{catalogAction(commandReleaseReissue, release.ID)}
 		}
 	}
-	for index := len(run.Releases) - 1; index >= 0; index-- {
-		release := &run.Releases[index]
+	if release := run.currentRelease(); release != nil {
 		switch release.Status {
 		case ReleaseDraft:
 			return []AvailableAction{catalogAction(commandReleaseApprove, release.ID)}
@@ -135,20 +157,14 @@ func reissueRelease(run *DeliveryRun, command Command, now time.Time) error {
 
 func releaseForReissue(run *DeliveryRun) *Release {
 	revision, ready := verifiedJourneyRevision(run)
-	if !ready {
+	release := run.currentRelease()
+	if !ready || release == nil || release.ApprovedBy == "" {
 		return nil
 	}
-	for index := len(run.Releases) - 1; index >= 0; index-- {
-		release := &run.Releases[index]
-		if release.ApprovedBy == "" {
-			continue
-		}
-		if release.Status == ReleaseApproved && release.CodeRevision != revision {
-			return release
-		}
-		if release.Status != ReleaseFailed || len(release.DeploymentAttempts) == 0 {
-			continue
-		}
+	if release.Status == ReleaseApproved && release.CodeRevision != revision {
+		return release
+	}
+	if release.Status == ReleaseFailed && len(release.DeploymentAttempts) > 0 {
 		attempt := release.DeploymentAttempts[len(release.DeploymentAttempts)-1]
 		if attempt.Outcome == DeploymentFailure && attempt.FailureKind == deploymentFailureSource {
 			return release

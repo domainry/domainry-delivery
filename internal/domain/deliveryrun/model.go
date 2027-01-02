@@ -76,6 +76,7 @@ type DeliveryRun struct {
 // for this DeliveryRun. It is installed into Product only when the exact bound
 // build receives a successful trusted deployment receipt.
 type ExecutableProductRevision struct {
+	BuildID             string                 `json:"build_id"`
 	BaseRevision        uint64                 `json:"base_revision"`
 	TargetRevision      uint64                 `json:"target_revision"`
 	Content             ProductRevisionContent `json:"content"`
@@ -141,6 +142,7 @@ type TestCase struct {
 // artifact or an Agent-supplied deployment claim.
 type QualityRun struct {
 	ID           string      `json:"id"`
+	BuildID      string      `json:"build_id"`
 	GitRevision  string      `json:"git_revision"`
 	TestCaseID   string      `json:"test_case_id"`
 	Result       CheckResult `json:"result"`
@@ -174,6 +176,7 @@ type AcceptanceReview struct {
 	ID                   string                 `json:"id"`
 	Status               AcceptanceReviewStatus `json:"status"`
 	CandidateGitRevision string                 `json:"candidate_git_revision"`
+	CandidateBuildID     string                 `json:"candidate_build_id"`
 	EnvironmentRevision  string                 `json:"environment_revision,omitempty"`
 	EnvironmentRef       string                 `json:"environment_ref,omitempty"`
 	RuntimeURL           string                 `json:"runtime_url,omitempty"`
@@ -218,6 +221,7 @@ type AcceptanceEvent struct {
 	BugID        string            `json:"bug_id,omitempty"`
 	Kind         string            `json:"kind"`
 	Note         string            `json:"note"`
+	BuildID      string            `json:"build_id"`
 	GitRevision  string            `json:"git_revision,omitempty"`
 	EvidenceRefs []string          `json:"evidence_refs"`
 	ActorID      string            `json:"actor_id"`

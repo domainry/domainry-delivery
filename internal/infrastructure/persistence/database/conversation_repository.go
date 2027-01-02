@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"reflect"
 
 	"github.com/domainry/domainry-delivery/internal/domain"
 	"github.com/domainry/domainry-delivery/internal/domain/conversation"
@@ -13,14 +12,6 @@ import (
 )
 
 func (store *Store) PutMessage(ctx context.Context, tenantID, productID, featureID string, message conversation.Message) (conversation.Message, error) {
-	previous, err := store.GetMessage(ctx, tenantID, productID, featureID, message.ID)
-	if err == nil {
-		return matchingMessage(previous, message)
-	}
-	var domainError *domain.Error
-	if !errors.As(err, &domainError) || domainError.Code != "not_found" {
-		return conversation.Message{}, err
-	}
 	attachmentIDs, err := json.Marshal(message.AttachmentIDs)
 	if err != nil {
 		return conversation.Message{}, storageError(err)
@@ -32,20 +23,14 @@ func (store *Store) PutMessage(ctx context.Context, tenantID, productID, feature
 		return conversation.Message{}, storageError(err)
 	}
 	if _, err := store.db.ExecContext(ctx, statement, arguments...); err != nil {
+		// Another request may have won after the application's first read.
 		previous, lookupErr := store.GetMessage(ctx, tenantID, productID, featureID, message.ID)
 		if lookupErr == nil {
-			return matchingMessage(previous, message)
+			return previous.Replay(message)
 		}
 		return conversation.Message{}, storageError(err)
 	}
 	return message, nil
-}
-
-func matchingMessage(previous, requested conversation.Message) (conversation.Message, error) {
-	if previous.ID != requested.ID || previous.ConversationID != requested.ConversationID || previous.TurnID != requested.TurnID || previous.Role != requested.Role || previous.Text != requested.Text || previous.CreatedBy != requested.CreatedBy || previous.DeviceID != requested.DeviceID || !reflect.DeepEqual(previous.AttachmentIDs, requested.AttachmentIDs) {
-		return conversation.Message{}, domain.ConflictCode("idempotency_key_reused")
-	}
-	return previous, nil
 }
 
 func (store *Store) GetMessage(ctx context.Context, tenantID, productID, featureID, messageID string) (conversation.Message, error) {

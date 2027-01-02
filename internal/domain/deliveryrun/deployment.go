@@ -39,9 +39,9 @@ func recordDeployment(run *DeliveryRun, command Command, now time.Time) error {
 	if err := decode(command.Payload, &payload); err != nil {
 		return err
 	}
-	release := findRelease(run, strings.TrimSpace(payload.ReleaseID))
-	if release == nil {
-		return NotFound("Release", payload.ReleaseID)
+	release, err := run.releaseForCommand(strings.TrimSpace(payload.ReleaseID))
+	if err != nil {
+		return err
 	}
 	switch release.Status {
 	case ReleaseApproved, ReleaseCancelled, ReleaseLive, ReleaseUnpublished:
@@ -60,8 +60,11 @@ func recordDeployment(run *DeliveryRun, command Command, now time.Time) error {
 	if payload.Outcome == DeploymentSmokePassed && (release.Status == ReleaseLive || strings.TrimSpace(payload.LaunchURL) != "") {
 		return Invalid("deployment_smoke_not_live")
 	}
-	if err := validateSmokeReceipt(run, payload.Outcome, payload.ReceiptRef); err != nil {
-		return err
+	// Removal refers to the exact existing deployment, checked below.
+	if payload.Outcome != DeploymentUnpublished {
+		if err := run.requireUnusedDeploymentReceipt(payload.Outcome, payload.ReceiptRef); err != nil {
+			return err
+		}
 	}
 	payload.FailureKind = strings.TrimSpace(payload.FailureKind)
 	payload.FailureOwner = strings.TrimSpace(payload.FailureOwner)
@@ -134,9 +137,9 @@ func reconcileDeployment(run *DeliveryRun, command Command, now time.Time) error
 	if payload.Outcome != DeploymentSuccess && payload.Outcome != DeploymentFailure {
 		return Invalid("reconciliation_unresolved")
 	}
-	release := findRelease(run, strings.TrimSpace(payload.ReleaseID))
-	if release == nil {
-		return NotFound("Release", payload.ReleaseID)
+	release, err := run.releaseForCommand(strings.TrimSpace(payload.ReleaseID))
+	if err != nil {
+		return err
 	}
 	if release.Status != ReleaseNeedsReconciliation || len(release.DeploymentAttempts) == 0 {
 		return Invalid("release_not_reconcilable")
@@ -149,7 +152,7 @@ func reconcileDeployment(run *DeliveryRun, command Command, now time.Time) error
 	if review == "" {
 		return Invalid("deployment_reconciliation_receipt_required")
 	}
-	if err := validateSmokeReceipt(run, payload.Outcome, review); err != nil {
+	if err := run.requireUnusedDeploymentReceipt(payload.Outcome, review); err != nil {
 		return err
 	}
 	if payload.Outcome == DeploymentSuccess {
@@ -218,15 +221,19 @@ func sameDeploymentURL(original, reviewed string) bool {
 	return a.String() == b.String()
 }
 
-// A disposable check is terminal for that provider receipt. A durable release
-// needs a separate attempt even when it deploys exactly the same source.
-func validateSmokeReceipt(run *DeliveryRun, outcome DeploymentOutcome, ref string) error {
+// The command store already handles retries with the same client ID.
+// Each new deployment or inspection needs independent evidence for this run,
+// even after cancellation, removal or reissuing the approved target.
+func (run *DeliveryRun) requireUnusedDeploymentReceipt(outcome DeploymentOutcome, ref string) error {
 	for _, release := range run.Releases {
 		for _, attempt := range release.DeploymentAttempts {
-			if (outcome == DeploymentSmokePassed || attempt.Outcome == DeploymentSmokePassed) &&
-				(attempt.ReceiptRef == ref || attempt.ReviewRef == ref) {
+			if attempt.ReceiptRef != ref && attempt.ReviewRef != ref {
+				continue
+			}
+			if outcome == DeploymentSmokePassed || attempt.Outcome == DeploymentSmokePassed {
 				return Invalid("deployment_smoke_receipt_reused")
 			}
+			return Invalid("deployment_receipt_reused")
 		}
 	}
 	return nil

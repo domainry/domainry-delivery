@@ -8,7 +8,15 @@ import (
 
 	"github.com/domainry/domainry-delivery/internal/application"
 	"github.com/domainry/domainry-delivery/internal/domain"
+	"github.com/domainry/domainry-delivery/internal/domain/conversation"
 )
+
+// Only the sender needs the request ID to acknowledge a pending local event.
+// It is not part of the shared conversation history.
+type messageReceipt struct {
+	conversation.Message
+	ClientID string `json:"client_id"`
+}
 
 func (handler *Handler) appendFeatureMessage(writer http.ResponseWriter, request *http.Request) {
 	request.Body = http.MaxBytesReader(writer, request.Body, 128<<10)
@@ -24,7 +32,7 @@ func (handler *Handler) appendFeatureMessage(writer http.ResponseWriter, request
 		handler.writeError(writer, request, err)
 		return
 	}
-	writeJSON(writer, http.StatusOK, message)
+	writeJSON(writer, http.StatusOK, messageReceipt{Message: message, ClientID: input.ClientID})
 }
 
 func (handler *Handler) listFeatureMessages(writer http.ResponseWriter, request *http.Request) {

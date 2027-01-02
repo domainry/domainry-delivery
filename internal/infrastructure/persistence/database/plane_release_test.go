@@ -190,7 +190,7 @@ func verifyPlaneRelease(t *testing.T, dir, base string, run deliveryrun.Delivery
 	sheet := exec.CommandContext(t.Context(), filepath.Join(dir, "business-acceptance"),
 		"-delivery-url", base, "-delivery-runtime-id", "qa-test", "-delivery-tenant", run.TenantID,
 		"-delivery-run-ids", run.ID, "-contract", filepath.Join(dir, "contract.json"),
-		"-evidence", evidence, "-code-revision", revision, "-accepted-review", "-out", filepath.Join(dir, "online", "report.json"))
+		"-evidence", evidence, "-code-revision", revision, "-accepted-review", "-test-accounts", "-out", filepath.Join(dir, "online", "report.json"))
 	sheet.Env = append(sheet.Environ(), "DOMAINRY_DELIVERY_REVIEW_TOKEN=test-only-reader")
 	if text, err := sheet.CombinedOutput(); err != nil || strings.Contains(string(text), "test-only-reader") {
 		t.Fatal("could not produce a private review sheet using read-only access")

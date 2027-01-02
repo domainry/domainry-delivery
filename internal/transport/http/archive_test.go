@@ -93,14 +93,14 @@ func TestFeatureConversationAndAttachmentArchive(t *testing.T) {
 	featurePath := productPath + "/features/feature-1"
 	first := map[string]any{"client_id": "message-1", "device_id": "device-1", "expected_revision": 0, "turn_id": "turn-1", "role": "user", "text": "原始用户内容", "attachment_ids": []string{}}
 	status, value = call(http.MethodPost, featurePath+"/messages", first)
-	if status != http.StatusOK || value["text"] != first["text"] || value["source_id"] == "" || value["device_id"] != "device-1" {
+	if status != http.StatusOK || value["client_id"] != first["client_id"] || value["text"] != first["text"] || value["source_id"] == "" || value["device_id"] != "device-1" {
 		t.Fatalf("archive user: status=%d body=%v", status, value)
 	}
 	if err := entityid.Validate("delmsg", value["id"].(string)); err != nil {
 		t.Fatalf("message id did not use the shared entity rule: %v", err)
 	}
 	status, replay := call(http.MethodPost, featurePath+"/messages", first)
-	if status != http.StatusOK || replay["id"] != value["id"] {
+	if status != http.StatusOK || replay["id"] != value["id"] || replay["client_id"] != first["client_id"] || replay["created_at"] != value["created_at"] {
 		t.Fatalf("idempotent replay: status=%d body=%v", status, replay)
 	}
 	first["text"] = "changed"
@@ -116,6 +116,9 @@ func TestFeatureConversationAndAttachmentArchive(t *testing.T) {
 	cursor, cursorOK := page["next_cursor"].(string)
 	if status != http.StatusOK || !cursorOK || cursor == "" || cursor == value["id"] || len(page["data"].([]any)) != 1 {
 		t.Fatalf("first page: status=%d body=%v", status, page)
+	}
+	if _, found := page["data"].([]any)[0].(map[string]any)["client_id"]; found {
+		t.Fatal("local request ID was exposed in shared conversation history")
 	}
 	status, page = call(http.MethodGet, featurePath+"/messages?cursor="+cursor+"&limit=1", nil)
 	if status != http.StatusOK || len(page["data"].([]any)) != 1 || page["data"].([]any)[0].(map[string]any)["text"] != "PM 原始回复" {

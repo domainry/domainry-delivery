@@ -10,25 +10,26 @@ import (
 const commandQualityRecord = commanddomain.QualityRecord
 
 func qualityActions(run *DeliveryRun) []AvailableAction {
-	if (run.Stage != StageTesting && run.Stage != StageAcceptance) || run.ExecutableRevision == nil || activeDeliveryUnit(run) != nil {
-		return []AvailableAction{}
-	}
-	revision, ok := verifiedJourneyRevision(run)
-	if !ok {
+	if (run.Stage != StageTesting && run.Stage != StageAcceptance) || !executableRevisionReady(run) {
 		return []AvailableAction{}
 	}
 	actions := make([]AvailableAction, 0, len(run.TestCases))
 	for _, testCase := range run.TestCases {
-		if !qualityCaseRequired(run, testCase.ID) {
-			continue
+		if run.qualityCasePending(testCase.ID) {
+			actions = append(actions, catalogAction(commandQualityRecord, testCase.ID))
 		}
-		result := latestQualityResult(run, revision, testCase.ID)
-		if result == ResultPass || run.Mode == DeliveryModeExistingSourceVerification && result == ResultFail {
-			continue
-		}
-		actions = append(actions, catalogAction(commandQualityRecord, testCase.ID))
 	}
 	return actions
+}
+
+// A command retry replays its stored receipt before reaching the aggregate.
+// Only a pending case on this executable can accept a new observation.
+func (run *DeliveryRun) qualityCasePending(id string) bool {
+	if !qualityCaseRequired(run, id) {
+		return false
+	}
+	result := latestQualityResult(run, run.ExecutableRevision.CodeRevision, id)
+	return result != ResultPass && (run.Mode != DeliveryModeExistingSourceVerification || result != ResultFail)
 }
 
 func recordQuality(run *DeliveryRun, command Command, now time.Time) error {
@@ -50,9 +51,12 @@ func recordQuality(run *DeliveryRun, command Command, now time.Time) error {
 	if testCase == nil {
 		return NotFound("TestCase", payload.TestCaseID)
 	}
-	revision, ok := verifiedJourneyRevision(run)
-	if !ok || strings.TrimSpace(payload.GitRevision) != revision {
+	revision := run.ExecutableRevision.CodeRevision
+	if !executableRevisionReady(run) || strings.TrimSpace(payload.GitRevision) != revision {
 		return Invalid("quality_revision_conflict")
+	}
+	if !run.qualityCasePending(testCase.ID) {
+		return Invalid("quality_case_not_pending")
 	}
 	payload.Note = strings.TrimSpace(payload.Note)
 	payload.EvidenceRefs = cleanStrings(payload.EvidenceRefs)
@@ -70,7 +74,7 @@ func recordQuality(run *DeliveryRun, command Command, now time.Time) error {
 		return Invalid("quality_delivery_unit_missing")
 	}
 	run.QualityRuns = append(run.QualityRuns, QualityRun{
-		ID: newID("quality"), GitRevision: revision, TestCaseID: testCase.ID,
+		ID: newID("quality"), BuildID: run.ExecutableRevision.BuildID, GitRevision: revision, TestCaseID: testCase.ID,
 		Result: payload.Result, Note: payload.Note, EvidenceRefs: payload.EvidenceRefs,
 		FailureOwner: payload.FailureOwner, ExecutedBy: command.Actor.ID, ExecutedAt: now,
 	})
@@ -92,6 +96,35 @@ func routeQualityFailure(run *DeliveryRun, testCase *TestCase, owner, detail str
 		Title:      "Repair failed quality case: " + testCase.Title,
 		Detail:     detail,
 	}})
+}
+
+// The first failed observation or reproduced bug returns the unit to the
+// engineer. Its origin remains current through verification retries, until a
+// different executable is recorded. Earlier repairs stay closed.
+func (run *DeliveryRun) pendingQualityRepair(unit *DeliveryUnit) *DevelopmentRepairWorkItem {
+	if run.ExecutableRevision == nil {
+		return nil
+	}
+	revision := run.ExecutableRevision.CodeRevision
+	for i := range unit.DevelopmentRepairItems {
+		item := &unit.DevelopmentRepairItems[i]
+		switch item.SourceKind {
+		case "quality_case":
+			if latestQualityResult(run, revision, item.SourceID) == ResultFail {
+				return item
+			}
+		case "acceptance_bug":
+			review := run.AcceptanceReview
+			if !review.matchesBuild(run.ExecutableRevision) {
+				continue
+			}
+			bug := findAcceptanceBug(review, item.SourceID)
+			if bug != nil && bug.Status == AcceptanceBugFixing && bug.DeliveryUnitID == unit.ID {
+				return item
+			}
+		}
+	}
+	return nil
 }
 
 func routeVerificationFailure(run *DeliveryRun, deliveryUnitID, owner string, repairTargets []developmentRepairTarget) error {
@@ -118,17 +151,8 @@ func deriveStage(run *DeliveryRun) Stage {
 	if !ok {
 		return StageDevelopment
 	}
-	if run.ExecutableRevision == nil || run.ExecutableRevision.CodeRevision != revision {
+	if !qualityReviewComplete(run, revision) {
 		return StageTesting
-	}
-	for _, testCase := range run.TestCases {
-		if !qualityCaseRequired(run, testCase.ID) {
-			continue
-		}
-		result, _ := latestQualityObservation(run, revision, testCase.ID)
-		if result != ResultPass && (run.Mode != DeliveryModeExistingSourceVerification || result != ResultFail) {
-			return StageTesting
-		}
 	}
 	if run.AcceptanceReview != nil {
 		if acceptanceReviewCurrent(run) {
@@ -156,18 +180,17 @@ func verifiedJourneyRevision(run *DeliveryRun) (string, bool) {
 }
 
 func latestQualityResult(run *DeliveryRun, revision, testCaseID string) CheckResult {
-	result, _ := latestQualityObservation(run, revision, testCaseID)
-	return result
-}
-
-func latestQualityObservation(run *DeliveryRun, revision, testCaseID string) (CheckResult, string) {
+	build := run.ExecutableRevision
+	if build == nil || build.BuildID == "" || build.CodeRevision != revision {
+		return ""
+	}
 	for index := len(run.QualityRuns) - 1; index >= 0; index-- {
 		result := run.QualityRuns[index]
-		if result.GitRevision == revision && result.TestCaseID == testCaseID {
-			return result.Result, result.FailureOwner
+		if result.BuildID == build.BuildID && result.GitRevision == revision && result.TestCaseID == testCaseID {
+			return result.Result
 		}
 	}
-	return "", ""
+	return ""
 }
 
 func allQualityPass(run *DeliveryRun, revision string) bool {
@@ -189,18 +212,11 @@ func allQualityPass(run *DeliveryRun, revision string) bool {
 }
 
 func qualityReviewComplete(run *DeliveryRun, revision string) bool {
-	if run.Mode != DeliveryModeExistingSourceVerification {
-		return allQualityPass(run, revision)
-	}
-	if run.ExecutableRevision == nil || len(run.TestCases) == 0 {
+	if !executableRevisionReady(run) || run.ExecutableRevision.CodeRevision != revision || len(run.TestCases) == 0 {
 		return false
 	}
 	for _, testCase := range run.TestCases {
-		if !qualityCaseRequired(run, testCase.ID) {
-			continue
-		}
-		result := latestQualityResult(run, revision, testCase.ID)
-		if result != ResultPass && result != ResultFail {
+		if run.qualityCasePending(testCase.ID) {
 			return false
 		}
 	}

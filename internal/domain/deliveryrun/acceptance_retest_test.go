@@ -1,6 +1,7 @@
 package deliveryrun_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,58 @@ func startAcceptance(t *testing.T) delivery.DeliveryRun {
 	passIndependentQuality(t, &run)
 	readyAcceptanceEnvironment(t, &run)
 	return run
+}
+
+func TestLocalPreviewBelongsToTheReviewedBuild(t *testing.T) {
+	run := completedRun(t)
+	passIndependentQuality(t, &run)
+	actor := delivery.Actor{ID: "acceptance-runtime", Kind: delivery.ActorSystem}
+	build := run.ExecutableRevision
+	ref := "local-acceptance://" + run.ID + "/" + build.BuildID
+	payload := map[string]any{"git_revision": build.CodeRevision, "runtime_url": "http://127.0.0.1:4173"}
+	for _, invalid := range []string{
+		"local-acceptance://" + run.ID + "/previous",
+		"local-acceptance://other/" + build.BuildID,
+		"LOCAL-ACCEPTANCE://" + run.ID + "/previous",
+		ref + "/other",
+	} {
+		payload["environment_ref"] = invalid
+		assertCode(t, apply(&run, actor, "acceptance.environment.ready", payload), "acceptance_environment_invalid")
+		if run.AcceptanceReview.EnvironmentRef != "" {
+			t.Fatal("a rejected preview changed the review")
+		}
+	}
+	payload["environment_ref"] = ref
+	mustApply(t, &run, actor, "acceptance.environment.ready", payload)
+	decision := map[string]any{"git_revision": build.CodeRevision, "note": "Checked in the new preview."}
+	run.AcceptanceReview.EnvironmentRef = "local-acceptance://" + run.ID + "/previous"
+	if hasProjectedAction(delivery.ProjectionFor(run), "acceptance.confirm", run.AcceptanceReview.ID) {
+		t.Fatal("stale local preview offered for acceptance")
+	}
+	assertCode(t, apply(&run, human("m-business"), "acceptance.confirm", decision), "acceptance_environment_not_ready")
+	mustApply(t, &run, actor, "acceptance.environment.ready", payload)
+	mustApply(t, &run, human("m-business"), "acceptance.confirm", decision)
+	if run.Stage != delivery.StageRelease {
+		t.Fatal("current local preview did not reach release")
+	}
+	// Re-check the persisted preview even when the decision itself is valid.
+	review := run.AcceptanceReview
+	review.EnvironmentRef = "local-acceptance://" + run.ID + "/previous"
+	run.Stage = delivery.DeriveStage(&run)
+	if run.Stage != delivery.StageAcceptance || !hasProjectedAction(delivery.ProjectionFor(run), "acceptance.environment.ready", review.ID) {
+		t.Fatal("stale preview did not require a new acceptance")
+	}
+	events := len(review.Events)
+	payload["environment_ref"] = review.EnvironmentRef
+	assertCode(t, apply(&run, actor, "acceptance.environment.ready", payload), "acceptance_environment_invalid")
+	if len(review.Events) != events || review.Status != delivery.AcceptanceReviewAccepted || review.AcceptedBy != "m-business" {
+		t.Fatal("an invalid recovery request retired an existing decision")
+	}
+	payload["environment_ref"] = ref
+	mustApply(t, &run, actor, "acceptance.environment.ready", payload)
+	if review.Status != delivery.AcceptanceReviewOpen || review.AcceptedBy != "" || review.EnvironmentRef != ref {
+		t.Fatal("verified replacement did not reopen the decision")
+	}
 }
 
 func reportBug(t *testing.T, run *delivery.DeliveryRun, title string) string {
@@ -65,6 +118,7 @@ func TestFailedRetestReusesOneCaseAndOneRepairThroughTwoRounds(t *testing.T) {
 	run := startAcceptance(t)
 	n := len(run.TestCases)
 	id := reportBug(t, &run, "Self approval")
+	builds := map[string]string{run.ExecutableRevision.CodeRevision: run.ExecutableRevision.BuildID}
 	var retestID string
 	for i, rev := range []string{strings.Repeat("b", 40), strings.Repeat("c", 40)} {
 		reproduce(t, &run, id)
@@ -81,6 +135,7 @@ func TestFailedRetestReusesOneCaseAndOneRepairThroughTwoRounds(t *testing.T) {
 			}
 		}
 		readyRepair(t, &run, id, rev)
+		builds[rev] = run.ExecutableRevision.BuildID
 		p := delivery.ProjectionFor(run)
 		if !hasProjectedAction(p, "acceptance.bug.resolve", id) || !hasProjectedAction(p, "acceptance.bug.reopen", id) || hasProjectedAction(p, "acceptance.confirm", run.AcceptanceReview.ID) {
 			t.Errorf("retest must offer both human outcomes and block confirmation: %+v", p.Workflow.AvailableActions)
@@ -92,6 +147,63 @@ func TestFailedRetestReusesOneCaseAndOneRepairThroughTwoRounds(t *testing.T) {
 	mustApply(t, &run, human("m-business"), "acceptance.bug.resolve", map[string]any{"bug_id": id, "note": "Blocked on the new build"})
 	if !hasProjectedAction(delivery.ProjectionFor(run), "acceptance.confirm", run.AcceptanceReview.ID) {
 		t.Fatal("confirmation unavailable after retest")
+	}
+	for _, event := range run.AcceptanceReview.Events {
+		if event.BuildID == "" || event.BuildID != builds[event.GitRevision] {
+			t.Fatalf("%s lost the build under review", event.Kind)
+		}
+	}
+}
+
+func TestTriageRequiresEvidenceFromThePreviewUnderReview(t *testing.T) {
+	for _, outcome := range []string{"not_reproduced", "reproduced"} {
+		t.Run(outcome, func(t *testing.T) {
+			run := startAcceptance(t)
+			id := reportBug(t, &run, "Approval limit")
+			old := "workspace:" + run.AcceptanceReview.CandidateGitRevision + "#evidence:first.json"
+			reproduce(t, &run, id)
+			next := strings.Repeat("f", 40)
+			repairCandidate(t, &run, next)
+			readyRepair(t, &run, id, next)
+			mustApply(t, &run, human("m-business"), "acceptance.bug.reopen", map[string]any{
+				"bug_id": id, "note": "Please verify the approval again.",
+			})
+			cmd := map[string]any{"bug_id": id, "outcome": outcome, "note": "Checked the current approval."}
+			if outcome == "reproduced" {
+				cmd["owner"], cmd["delivery_unit_id"] = "engineer", run.DeliveryUnits[0].ID
+			}
+			current := "workspace:" + next + "#evidence:second.json"
+			before, err := json.Marshal(run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, refs := range map[string][]string{
+				"previous": {old}, "mixed": {old, current}, "screenshot": {"attachment://test-png"},
+				"duplicate": {current, current}, "blank_path": {"workspace:" + next + "#evidence: "},
+			} {
+				t.Run(name, func(t *testing.T) {
+					var attempt delivery.DeliveryRun
+					if err := json.Unmarshal(before, &attempt); err != nil {
+						t.Fatal(err)
+					}
+					cmd["evidence_refs"] = refs
+					err := apply(&attempt, agent("qa-agent"), "acceptance.bug.triage", cmd)
+					after, marshalErr := json.Marshal(attempt)
+					if marshalErr != nil || string(after) != string(before) {
+						t.Fatalf("invalid triage changed the review, status=%s", attempt.AcceptanceReview.Bugs[0].Status)
+					}
+					assertCode(t, err, "acceptance_bug_triage_invalid")
+				})
+			}
+			cmd["evidence_refs"] = []string{current}
+			mustApply(t, &run, agent("qa-agent"), "acceptance.bug.triage", cmd)
+			review := run.AcceptanceReview
+			last := review.Events[len(review.Events)-1]
+			if last.Kind != "bug_triaged" || last.BuildID != review.CandidateBuildID || last.GitRevision != next ||
+				!slices.Equal(last.EvidenceRefs, []string{current}) || review.Bugs[0].EvidenceRefs[0] != "attachment://test-png" {
+				t.Fatal("the original attachment and latest QA evidence must remain distinct")
+			}
+		})
 	}
 }
 
@@ -161,4 +273,5 @@ func TestBusinessRepairPreservesUnrelatedPassingScenarios(t *testing.T) {
 	if slices.Contains(run.ExecutableRevision.RequiredTestCaseIDs, other) || hasProjectedAction(delivery.ProjectionFor(run), "quality.record", other) {
 		t.Fatal("repair expanded beyond the affected feature")
 	}
+	rejectUnavailableQuality(t, &run, other, run.ExecutableRevision.CodeRevision, "pass", "quality_case_not_pending")
 }

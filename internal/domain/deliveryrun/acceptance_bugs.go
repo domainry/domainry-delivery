@@ -43,8 +43,9 @@ func reportAcceptanceBug(run *DeliveryRun, command Command, now time.Time) error
 		EvidenceRefs: payload.EvidenceRefs, ReportedBy: command.Actor.ID, ReportedAt: now, UpdatedAt: now,
 	}
 	review.Bugs = append(review.Bugs, bug)
-	appendAcceptanceEvent(review, command.Actor, bug.ID, "bug_reported", payload.Description, payload.GitRevision, payload.EvidenceRefs, now)
-	appendActivity(run, command.Actor, "acceptance_bug_reported", bug.ID+" reported", payload.Title, now)
+	run.recordAcceptance(command.Actor, AcceptanceEvent{
+		BugID: bug.ID, Kind: "bug_reported", Note: payload.Description, EvidenceRefs: payload.EvidenceRefs,
+	}, "acceptance_bug_reported", bug.ID+" reported", payload.Title, now)
 	return nil
 }
 
@@ -75,8 +76,8 @@ func triageAcceptanceBug(run *DeliveryRun, command Command, now time.Time) error
 	payload.Owner = strings.TrimSpace(payload.Owner)
 	payload.DeliveryUnitID = strings.TrimSpace(payload.DeliveryUnitID)
 	payload.Note = strings.TrimSpace(payload.Note)
-	payload.EvidenceRefs = cleanStrings(payload.EvidenceRefs)
-	if bug.Status != AcceptanceBugReported || !boundedAcceptanceText(payload.Note, maxAcceptanceTextRunes) || len(payload.EvidenceRefs) == 0 {
+	if bug.Status != AcceptanceBugReported || !boundedAcceptanceText(payload.Note, maxAcceptanceTextRunes) ||
+		!review.validTriageEvidence(payload.EvidenceRefs) {
 		return Invalid("acceptance_bug_triage_invalid")
 	}
 	if payload.Outcome == "not_reproduced" {
@@ -112,9 +113,27 @@ func triageAcceptanceBug(run *DeliveryRun, command Command, now time.Time) error
 	}
 	bug.EvidenceRefs = append(bug.EvidenceRefs, payload.EvidenceRefs...)
 	bug.UpdatedAt = now
-	appendAcceptanceEvent(review, command.Actor, bug.ID, "bug_triaged", payload.Note, review.CandidateGitRevision, payload.EvidenceRefs, now)
-	appendActivity(run, command.Actor, "acceptance_bug_triaged", bug.ID+" triaged", payload.Note, now)
+	run.recordAcceptance(command.Actor, AcceptanceEvent{
+		BugID: bug.ID, Kind: "bug_triaged", Note: payload.Note, EvidenceRefs: payload.EvidenceRefs,
+	}, "acceptance_bug_triaged", bug.ID+" triaged", payload.Note, now)
 	return nil
+}
+
+// A report retains the original screenshot and past rounds. Each triage
+// decision must stand on evidence from the preview the QA actor examined.
+func (review *AcceptanceReview) validTriageEvidence(refs []string) bool {
+	if !evidenceRefsMatchRevision(refs, review.CandidateGitRevision) {
+		return false
+	}
+	seen := make(map[string]bool, len(refs))
+	for _, ref := range refs {
+		_, path, _ := strings.Cut(ref, "#evidence:")
+		if strings.TrimSpace(path) != path || seen[ref] {
+			return false
+		}
+		seen[ref] = true
+	}
+	return true
 }
 
 // TestCases are immutable in storage. A second reproduction must reopen
@@ -163,13 +182,14 @@ func markAcceptanceBugReady(run *DeliveryRun, command Command, now time.Time) er
 	payload.GitRevision = strings.TrimSpace(payload.GitRevision)
 	payload.EvidenceRefs = cleanStrings(payload.EvidenceRefs)
 	revision, ready := verifiedJourneyRevision(run)
-	if bug.Status != AcceptanceBugFixing || !ready || revision != payload.GitRevision || revision == review.CandidateGitRevision || run.ExecutableRevision == nil || run.ExecutableRevision.CodeRevision != revision || !allQualityPass(run, revision) || !evidenceRefsMatchRevision(payload.EvidenceRefs, revision) {
+	if bug.Status != AcceptanceBugFixing || !ready || revision != payload.GitRevision || review.matchesBuild(run.ExecutableRevision) || run.ExecutableRevision == nil || run.ExecutableRevision.CodeRevision != revision || !allQualityPass(run, revision) || !evidenceRefsMatchRevision(payload.EvidenceRefs, revision) {
 		return Invalid("acceptance_bug_fix_not_ready")
 	}
-	review.changeCandidate(revision, now)
+	review.changeCandidate(run.ExecutableRevision, now)
 	bug.EvidenceRefs = append(bug.EvidenceRefs, payload.EvidenceRefs...)
-	appendAcceptanceEvent(review, command.Actor, bug.ID, "fix_ready_for_retest", "Verified repair is ready for user retest.", revision, payload.EvidenceRefs, now)
-	appendActivity(run, command.Actor, "acceptance_bug_fix_ready", bug.ID+" ready for retest", revision, now)
+	run.recordAcceptance(command.Actor, AcceptanceEvent{
+		BugID: bug.ID, Kind: "fix_ready_for_retest", Note: "Verified repair is ready for user retest.", EvidenceRefs: payload.EvidenceRefs,
+	}, "acceptance_bug_fix_ready", bug.ID+" ready for retest", revision, now)
 	return nil
 }
 
@@ -224,8 +244,9 @@ func updateAcceptanceBugByUser(run *DeliveryRun, command Command, now time.Time,
 	bug.Status = next
 	bug.EvidenceRefs = append(bug.EvidenceRefs, payload.EvidenceRefs...)
 	bug.UpdatedAt = now
-	appendAcceptanceEvent(review, command.Actor, bug.ID, kind, payload.Note, review.CandidateGitRevision, payload.EvidenceRefs, now)
-	appendActivity(run, command.Actor, "acceptance_"+kind, bug.ID+" "+strings.ReplaceAll(kind, "_", " "), payload.Note, now)
+	run.recordAcceptance(command.Actor, AcceptanceEvent{
+		BugID: bug.ID, Kind: kind, Note: payload.Note, EvidenceRefs: payload.EvidenceRefs,
+	}, "acceptance_"+kind, bug.ID+" "+strings.ReplaceAll(kind, "_", " "), payload.Note, now)
 	return nil
 }
 

@@ -4,7 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/domainry/domainry-delivery/internal/domain"
 )
 
 const MaxMessageBytes = 64 << 10
@@ -20,6 +23,18 @@ type Message struct {
 	CreatedBy      string   `json:"created_by"`
 	DeviceID       string   `json:"device_id"`
 	CreatedAt      int64    `json:"created_at"`
+}
+
+// Replay returns the first receipt even if the delivery time or attachment
+// availability has since changed. SourceID is derived from the stored IDs.
+func (m Message) Replay(request Message) (Message, error) {
+	if m.ID != request.ID || m.ConversationID != request.ConversationID ||
+		m.TurnID != request.TurnID || m.Role != request.Role || m.Text != request.Text ||
+		m.CreatedBy != request.CreatedBy || m.DeviceID != request.DeviceID ||
+		!slices.Equal(m.AttachmentIDs, request.AttachmentIDs) {
+		return Message{}, domain.ConflictCode("idempotency_key_reused")
+	}
+	return m, nil
 }
 
 // MessagePage keeps the storage cursor separate from the public Message ID.

@@ -100,30 +100,59 @@ type developmentRepairTarget struct {
 	Detail     string
 }
 
+// Both verification and deployment use the same NUL-separated task identity.
+func (d *GateDiagnostic) normalizeRepair() bool {
+	d.Code = strings.TrimSpace(d.Code)
+	d.Severity = strings.TrimSpace(d.Severity)
+	d.Path = strings.TrimSpace(d.Path)
+	d.Message = strings.TrimSpace(d.Message)
+	d.Owner = strings.TrimSpace(d.Owner)
+	d.Category = strings.TrimSpace(d.Category)
+	d.Remediation = strings.TrimSpace(d.Remediation)
+	return d.Severity == "error" && d.Code != "" && len(d.Code) <= 128 && !strings.ContainsRune(d.Code, 0) &&
+		d.Category != "" && len(d.Category) <= 128 && !strings.ContainsRune(d.Category, 0) &&
+		d.Path != "" && len(d.Path) <= 1024 && !strings.ContainsRune(d.Path, 0) &&
+		d.Owner != "" && len(d.Owner) <= 128 && d.Message != "" && len(d.Message) <= 2000 && len(d.Remediation) <= 2000
+}
+
+func (d GateDiagnostic) repairSourceID(failureOwner string) string {
+	owner := d.Owner
+	if !validDeliveryGapOwner(owner) {
+		owner = failureOwner
+	}
+	key := strings.Join([]string{owner, d.Code, d.Category, d.Path}, "\x00")
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
+}
+
+// Group only within this report. A later report replaces the open findings
+// while the existing task keeps its ID and previous implementation evidence.
 func repairTargetsFromDiagnostics(diagnostics []GateDiagnostic, failureOwner string) []developmentRepairTarget {
 	targets := make([]developmentRepairTarget, 0, len(diagnostics))
-	seen := make(map[string]bool, len(diagnostics))
+	groups := make(map[string]*strings.Builder)
+	seen := make(map[GateDiagnostic]bool, len(diagnostics))
 	for _, diagnostic := range diagnostics {
-		owner := strings.TrimSpace(diagnostic.Owner)
-		if owner == "project_model" {
-			owner = "model"
-		}
-		if !validDeliveryGapOwner(owner) {
-			owner = failureOwner
-		}
-		category := strings.TrimSpace(diagnostic.Category)
-		path := strings.TrimSpace(diagnostic.Path)
-		key := fmt.Sprintf("%s\x00%s\x00%s\x00%s", owner, strings.TrimSpace(diagnostic.Code), category, path)
-		digest := fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
-		if seen[digest] {
+		if seen[diagnostic] {
 			continue
 		}
-		seen[digest] = true
-		targets = append(targets, developmentRepairTarget{
-			Phase: DeliveryUnitImplementation, SourceKind: "verification_gap", SourceID: digest,
-			Title:  "Repair " + category + " verification gap",
-			Detail: strings.TrimSpace(diagnostic.Message) + "\nEvidence path: " + path,
-		})
+		seen[diagnostic] = true
+		id := diagnostic.repairSourceID(failureOwner)
+		detail := groups[id]
+		if detail == nil {
+			detail = new(strings.Builder)
+			groups[id] = detail
+			fmt.Fprintf(detail, "%s · %s", diagnostic.Code, diagnostic.Path)
+			targets = append(targets, developmentRepairTarget{
+				Phase: DeliveryUnitImplementation, SourceKind: "verification_gap", SourceID: id,
+				Title: "Repair " + diagnostic.Category + " verification gap",
+			})
+		}
+		fmt.Fprintf(detail, "\n\n[%s] %s", diagnostic.Owner, diagnostic.Message)
+		if diagnostic.Remediation != "" {
+			fmt.Fprintf(detail, "\n%s", diagnostic.Remediation)
+		}
+	}
+	for i := range targets {
+		targets[i].Detail = groups[targets[i].SourceID].String()
 	}
 	return targets
 }

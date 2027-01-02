@@ -35,17 +35,18 @@ func ensureAcceptanceReview(run *DeliveryRun, actor Actor, now time.Time) {
 		if !acceptanceReviewRequiresRenewal(run) {
 			return
 		}
-		review.changeCandidate(revision, now)
+		review.changeCandidate(run.ExecutableRevision, now)
 		if run.Mode == DeliveryModeExistingSourceVerification {
 			review.EnvironmentRevision = revision
 			review.EnvironmentRef = run.SourceRef
 		}
-		appendAcceptanceEvent(review, actor, "", "acceptance_reopened", "Verified product changes require renewed business acceptance.", revision, nil, now)
-		appendActivity(run, actor, "acceptance_reopened", "User acceptance reopened", revision, now)
+		run.recordAcceptance(actor, AcceptanceEvent{
+			Kind: "acceptance_reopened", Note: "Verified product changes require renewed business acceptance.",
+		}, "acceptance_reopened", "User acceptance reopened", revision, now)
 		return
 	}
 	review := &AcceptanceReview{
-		ID: newID("acceptance"), Status: AcceptanceReviewOpen, CandidateGitRevision: revision,
+		ID: newID("acceptance"), Status: AcceptanceReviewOpen, CandidateGitRevision: revision, CandidateBuildID: run.ExecutableRevision.BuildID,
 		Bugs: []AcceptanceBug{}, Events: []AcceptanceEvent{}, OpenedAt: now,
 	}
 	if run.Mode == DeliveryModeExistingSourceVerification {
@@ -57,8 +58,8 @@ func ensureAcceptanceReview(run *DeliveryRun, actor Actor, now time.Time) {
 	if run.Mode == DeliveryModeExistingSourceVerification {
 		note = "The verified historical source evidence is ready for confirmation."
 	}
-	appendAcceptanceEvent(review, actor, "", "acceptance_opened", note, revision, nil, now)
-	appendActivity(run, actor, "acceptance_opened", "User acceptance opened", revision, now)
+	run.recordAcceptance(actor, AcceptanceEvent{Kind: "acceptance_opened", Note: note},
+		"acceptance_opened", "User acceptance opened", revision, now)
 }
 
 func acceptanceActions(run *DeliveryRun) []AvailableAction {
@@ -86,13 +87,13 @@ func acceptanceActions(run *DeliveryRun) []AvailableAction {
 		return qualityActions(run)
 	}
 	if run.Mode == DeliveryModeExistingSourceVerification {
-		if review.CandidateGitRevision == revision && review.EnvironmentRevision == revision && review.EnvironmentRef == run.SourceRef && review.allBugsResolved() {
+		if review.environmentReady(run) && review.allBugsResolved() {
 			return []AvailableAction{catalogAction(commandAcceptanceConfirm, review.ID)}
 		}
 		return []AvailableAction{}
 	}
 	actions := make([]AvailableAction, 0, len(review.Bugs)+3)
-	if revision != review.CandidateGitRevision {
+	if !review.matchesBuild(run.ExecutableRevision) {
 		for _, bug := range review.Bugs {
 			if bug.Status == AcceptanceBugFixing {
 				actions = append(actions, catalogAction(commandAcceptanceBugFixReady, bug.ID))
@@ -100,7 +101,7 @@ func acceptanceActions(run *DeliveryRun) []AvailableAction {
 		}
 		return actions
 	}
-	if review.EnvironmentRevision != revision || review.EnvironmentRef == "" || review.RuntimeURL == "" {
+	if !review.environmentReady(run) {
 		return []AvailableAction{catalogAction(commandAcceptanceEnvironmentReady, review.ID)}
 	}
 	actions = append(actions, catalogAction(commandAcceptanceBugReport, review.ID))
@@ -125,10 +126,8 @@ func recordAcceptanceEnvironment(run *DeliveryRun, command Command, now time.Tim
 	if run.Mode == DeliveryModeExistingSourceVerification {
 		return Invalid("historical_source_acceptance_runtime_forbidden")
 	}
-	ensureAcceptanceReview(run, command.Actor, now)
-	review, err := openAcceptanceReview(run)
-	if err != nil {
-		return err
+	if run.Stage != StageAcceptance || activeDeliveryUnit(run) != nil || run.ExecutableRevision == nil {
+		return Invalid("acceptance_stage_invalid")
 	}
 	var payload struct {
 		GitRevision    string `json:"git_revision"`
@@ -142,18 +141,29 @@ func recordAcceptanceEnvironment(run *DeliveryRun, command Command, now time.Tim
 	payload.EnvironmentRef = strings.TrimSpace(payload.EnvironmentRef)
 	payload.RuntimeURL = strings.TrimSpace(payload.RuntimeURL)
 	parsed, parseErr := url.Parse(payload.RuntimeURL)
-	if payload.GitRevision != review.CandidateGitRevision || payload.EnvironmentRef == "" || parseErr != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+	if payload.GitRevision != run.ExecutableRevision.CodeRevision || !run.matchesAcceptanceEnvironment(payload.EnvironmentRef) ||
+		parseErr != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return Invalid("acceptance_environment_invalid")
 	}
 	revision, ready := verifiedJourneyRevision(run)
-	if !ready || revision != payload.GitRevision || run.ExecutableRevision == nil || run.ExecutableRevision.CodeRevision != revision || !allQualityPass(run, revision) {
+	if !ready || revision != payload.GitRevision || !allQualityPass(run, revision) {
+		return Invalid("acceptance_environment_revision_stale")
+	}
+	// A renewal retires the previous decision. Validate the new preview
+	// before changing the decision, its retests or the event history.
+	ensureAcceptanceReview(run, command.Actor, now)
+	review, err := openAcceptanceReview(run)
+	if err != nil {
+		return err
+	}
+	if !review.matchesBuild(run.ExecutableRevision) {
 		return Invalid("acceptance_environment_revision_stale")
 	}
 	review.EnvironmentRevision = revision
 	review.EnvironmentRef = payload.EnvironmentRef
 	review.RuntimeURL = parsed.String()
-	appendAcceptanceEvent(review, command.Actor, "", "environment_ready", payload.EnvironmentRef, revision, nil, now)
-	appendActivity(run, command.Actor, "acceptance_environment_ready", "Acceptance environment ready", payload.EnvironmentRef, now)
+	run.recordAcceptance(command.Actor, AcceptanceEvent{Kind: "environment_ready", Note: payload.EnvironmentRef},
+		"acceptance_environment_ready", "Acceptance environment ready", payload.EnvironmentRef, now)
 	return nil
 }
 
@@ -181,9 +191,8 @@ func confirmAcceptance(run *DeliveryRun, command Command, now time.Time) error {
 	review.Status = AcceptanceReviewAccepted
 	review.AcceptedBy = command.Actor.ID
 	review.AcceptedAt = &now
-	event := appendAcceptanceEvent(review, command.Actor, "", "acceptance_confirmed", payload.Note, review.CandidateGitRevision, nil, now)
-	event.Effort = payload.Effort
-	appendActivity(run, command.Actor, "acceptance_confirmed", "User acceptance confirmed", payload.Note, now)
+	run.recordAcceptance(command.Actor, AcceptanceEvent{Kind: "acceptance_confirmed", Note: payload.Note, Effort: payload.Effort},
+		"acceptance_confirmed", "User acceptance confirmed", payload.Note, now)
 	return nil
 }
 
@@ -203,16 +212,13 @@ func readyAcceptanceReview(run *DeliveryRun) (*AcceptanceReview, error) {
 	// still matches the previous review. It no longer represents the executable.
 	revision, verified := verifiedJourneyRevision(run)
 	if !verified || run.ExecutableRevision == nil || run.ExecutableRevision.CodeRevision != revision ||
-		review.CandidateGitRevision != revision || !qualityReviewComplete(run, revision) {
+		!review.matchesBuild(run.ExecutableRevision) || !qualityReviewComplete(run, revision) {
 		return nil, Invalid("acceptance_revision_stale")
 	}
-	if run.Mode == DeliveryModeExistingSourceVerification {
-		if review.EnvironmentRevision != review.CandidateGitRevision || review.EnvironmentRef != run.SourceRef || review.RuntimeURL != "" {
+	if !review.environmentReady(run) {
+		if run.Mode == DeliveryModeExistingSourceVerification {
 			return nil, Invalid("historical_source_acceptance_evidence_not_ready")
 		}
-		return review, nil
-	}
-	if review.EnvironmentRevision != review.CandidateGitRevision || review.EnvironmentRef == "" || review.RuntimeURL == "" {
 		return nil, Invalid("acceptance_environment_not_ready")
 	}
 	return review, nil
@@ -249,13 +255,18 @@ func acceptanceReleaseGate(run *DeliveryRun) ReleaseGate {
 func acceptanceReviewCurrent(run *DeliveryRun) bool {
 	revision, ready := verifiedJourneyRevision(run)
 	return ready && run.ExecutableRevision != nil && run.ExecutableRevision.CodeRevision == revision &&
-		run.AcceptanceReview.confirmedFor(revision) && qualityReviewComplete(run, revision)
+		run.AcceptanceReview.confirmedFor(run) && qualityReviewComplete(run, revision)
 }
 
-func appendAcceptanceEvent(review *AcceptanceReview, actor Actor, bugID, kind, note, revision string, evidenceRefs []string, now time.Time) *AcceptanceEvent {
-	review.Events = append(review.Events, AcceptanceEvent{
-		ID: newID("accevt"), BugID: bugID, Kind: kind, Note: note,
-		GitRevision: revision, EvidenceRefs: clone(evidenceRefs), ActorID: actor.ID, OccurredAt: now,
-	})
-	return &review.Events[len(review.Events)-1]
+// The review and activity log describe the same occurrence. Freeze the
+// candidate here because a later repair can reuse both review and revision.
+func (run *DeliveryRun) recordAcceptance(actor Actor, event AcceptanceEvent, activityKind, title, detail string, now time.Time) {
+	review := run.AcceptanceReview
+	event.ID = appendActivity(run, actor, activityKind, title, detail, now)
+	event.BuildID = review.CandidateBuildID
+	event.GitRevision = review.CandidateGitRevision
+	event.ActorID = actor.ID
+	event.OccurredAt = now
+	event.EvidenceRefs = clone(event.EvidenceRefs)
+	review.Events = append(review.Events, event)
 }

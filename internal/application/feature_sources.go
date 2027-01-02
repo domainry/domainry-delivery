@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/domainry/domainry-delivery/internal/domain"
+	"github.com/domainry/domainry-delivery/internal/domain/attachment"
 	"github.com/domainry/domainry-delivery/internal/domain/conversation"
 	"github.com/domainry/domainry-delivery/internal/domain/product"
 )
@@ -54,7 +55,7 @@ func (service *Service) verifyFeatureSources(ctx context.Context, tenantID, prod
 			if !conversation.ValidID(attachmentID) {
 				return domain.Invalid("feature_source_reference_unverified")
 			}
-			metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, productID, payload.FeatureID, attachmentID)
+			metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, productID, attachment.ForFeature(payload.FeatureID), attachmentID)
 			if err != nil || !metadata.Active {
 				return domain.Invalid("feature_source_reference_unverified")
 			}

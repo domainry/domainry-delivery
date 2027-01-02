@@ -239,6 +239,26 @@ func TestConfirmedFeaturesAreOfferedForDeliveryInQueueOrder(t *testing.T) {
 	assertCode(t, err, "feature_delivery_order_invalid")
 }
 
+func TestOpenFeatureRequiresAnArchivableConversationID(t *testing.T) {
+	owner := human("product-owner")
+	for _, id := range []string{"feature-a/b", "feature-a:b", " feature-a", "feature-a ", strings.Repeat("x", 192)} {
+		product := newProduct(t)
+		before := product.Revision
+		err := applyProduct(&product, owner, "feature.discovery.open", map[string]string{"feature_id": id})
+		assertCode(t, err, "feature_id_invalid")
+		if product.Revision != before || len(product.Features) != 0 {
+			t.Fatalf("invalid ID %q created an unreachable draft", id)
+		}
+	}
+	product := newProduct(t)
+	for i, id := range []string{"feature-019cd14121747f468de2be22e13c96d8", "feature-019cd14121747f468de2be22e13c96d9", strings.Repeat("x", 191)} {
+		mustApplyProduct(t, &product, owner, "feature.discovery.open", map[string]string{"feature_id": id})
+		if product.Features[i].ID != id || product.Features[i].Code != []string{"F-001", "F-002", "F-003"}[i] {
+			t.Fatalf("lost identity of draft %d", i)
+		}
+	}
+}
+
 func TestHumanCanOpenFeatureDiscoveryBeforeProvidingTheFirstMessage(t *testing.T) {
 	product := newProduct(t)
 	err := applyProduct(&product, agent("pm-agent"), "feature.discovery.open", map[string]any{"feature_id": "feature-inquiry"})

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/domainry/domainry-delivery/internal/domain/attachment"
 	"github.com/domainry/domainry-delivery/internal/domain/deliveryrun"
 	"github.com/domainry/domainry-delivery/internal/domain/product"
 	"github.com/domainry/domainry-delivery/internal/monitoringmodel"
@@ -29,11 +30,11 @@ func (store *Store) DeliveryMonitoringSnapshot(ctx context.Context, now time.Tim
 	if err != nil {
 		return monitoringmodel.PersistenceSnapshot{}, err
 	}
-	featureAttachments, err := store.attachmentScopeHighWater(ctx, false)
+	featureAttachments, err := store.attachmentScopeHighWater(ctx, attachment.FeatureKind)
 	if err != nil {
 		return monitoringmodel.PersistenceSnapshot{}, err
 	}
-	acceptanceAttachments, err := store.attachmentScopeHighWater(ctx, true)
+	acceptanceAttachments, err := store.attachmentScopeHighWater(ctx, attachment.AcceptanceKind)
 	if err != nil {
 		return monitoringmodel.PersistenceSnapshot{}, err
 	}
@@ -119,15 +120,12 @@ func (store *Store) deploymentMonitoringSnapshot(ctx context.Context, now time.T
 	return out, nil
 }
 
-func (store *Store) attachmentScopeHighWater(ctx context.Context, acceptance bool) (int64, error) {
-	predicate := ormquery.And(ormquery.Equal("active", true), ormquery.NotLike("feature_id", "acceptance-%"))
-	if acceptance {
-		predicate = ormquery.And(ormquery.Equal("active", true), ormquery.Like("feature_id", "acceptance-%"))
-	}
+func (store *Store) attachmentScopeHighWater(ctx context.Context, kind string) (int64, error) {
+	predicate := ormquery.And(ormquery.Equal("active", true), ormquery.Equal("owner_kind", kind))
 	count := ormquery.CountAll()
 	statement, arguments, err := ormquery.NewSelectBuilder(store.renderer, TableFeatureAttachments).
 		Projections(ormquery.Project(count)).Where(predicate).
-		GroupBy(ormquery.Column("tenant_id"), ormquery.Column("product_id"), ormquery.Column("feature_id")).
+		GroupBy(ormquery.Column("tenant_id"), ormquery.Column("product_id"), ormquery.Column("owner_id")).
 		OrderBy(ormquery.DescendingExpression(count)).Limit(1).Build()
 	if err != nil {
 		return 0, err

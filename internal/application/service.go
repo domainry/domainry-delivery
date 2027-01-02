@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/domainry/domainry-delivery/internal/domain"
+	"github.com/domainry/domainry-delivery/internal/domain/attachment"
 	commanddomain "github.com/domainry/domainry-delivery/internal/domain/command"
 	"github.com/domainry/domainry-delivery/internal/domain/deliveryrun"
 	"github.com/domainry/domainry-delivery/internal/domain/lifecycle"
@@ -60,14 +61,16 @@ func (service *Service) Dispatch(ctx context.Context, tenantID, deliveryRunID st
 		Target: commanddomain.TargetDeliveryRun, TenantID: tenantID,
 		FingerprintIdentity: []string{tenantID, "delivery_run", deliveryRunID},
 	}, command, nil, func(command domain.Command, mutation Mutation, now time.Time) (deliveryrun.DeliveryRun, error) {
-		if command.Type == commanddomain.AcceptanceBugReport {
-			if err := service.validateAcceptanceBugAttachment(ctx, tenantID, deliveryRunID, command.Payload); err != nil {
-				return deliveryrun.DeliveryRun{}, err
-			}
-		}
 		return service.ports.Runs.Transact(
 			ctx, tenantID, deliveryRunID, mutation, command.ExpectedRevision,
-			func(run *deliveryrun.DeliveryRun) error { return deliveryrun.Apply(run, command, now) },
+			func(run *deliveryrun.DeliveryRun, lookup ScreenshotLookup) error {
+				if command.Type == commanddomain.AcceptanceBugReport {
+					if err := validateAcceptanceBugAttachment(run, lookup, command.Payload); err != nil {
+						return err
+					}
+				}
+				return deliveryrun.Apply(run, command, now)
+			},
 			func(productState *product.Product, run *deliveryrun.DeliveryRun) error {
 				if command.Type == commanddomain.ReleaseDeployResult {
 					if removed, err := lifecycle.RecordDeploymentRemoval(productState, run, command, now); err != nil || removed {
@@ -83,7 +86,7 @@ func (service *Service) Dispatch(ctx context.Context, tenantID, deliveryRunID st
 	})
 }
 
-func (service *Service) validateAcceptanceBugAttachment(ctx context.Context, tenantID, deliveryRunID string, payload json.RawMessage) error {
+func validateAcceptanceBugAttachment(run *deliveryrun.DeliveryRun, lookup ScreenshotLookup, payload json.RawMessage) error {
 	var input struct {
 		EvidenceRefs []string `json:"evidence_refs"`
 	}
@@ -94,15 +97,12 @@ func (service *Service) validateAcceptanceBugAttachment(ctx context.Context, ten
 	if !ok || attachmentID == "" {
 		return domain.Invalid("acceptance_bug_attachment_invalid")
 	}
-	run, err := service.ports.Runs.Get(ctx, tenantID, deliveryRunID)
+	metadata, err := lookup(attachmentID)
 	if err != nil {
 		return err
 	}
-	metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, run.Product.ID, acceptanceAttachmentScope(deliveryRunID), attachmentID)
-	if err != nil {
-		return err
-	}
-	if !metadata.Active || metadata.ContentType != "image/png" || metadata.Bytes <= 0 || metadata.Bytes > 5<<20 {
+	buildID, open := run.ScreenshotBuildID()
+	if !open || metadata.BuildID != buildID || !metadata.Active || metadata.ContentType != "image/png" || metadata.Bytes <= 0 || metadata.Bytes > attachment.MaxUploadBytes {
 		return domain.Invalid("acceptance_bug_attachment_invalid")
 	}
 	return nil

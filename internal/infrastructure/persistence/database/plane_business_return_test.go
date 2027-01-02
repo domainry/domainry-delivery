@@ -7,7 +7,9 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,8 +21,8 @@ import (
 	"github.com/domainry/domainry-delivery/internal/utcjson"
 )
 
-// Commands are sent with separate test identities. The human client uses the
-// released SDK. Never turn a passing QA record into an acceptance decision.
+// Commands are sent with separate test identities through Deck or the Go SDK.
+// Never turn a passing QA record into an acceptance decision.
 func exerciseBusinessReview(t *testing.T, dir, base string, store *Store, fixture deliveryFixture, submit func(string, string, string, bool), verified, rev string) {
 	t.Helper()
 	run := fixture.run
@@ -66,7 +68,25 @@ func exerciseBusinessReview(t *testing.T, dir, base string, store *Store, fixtur
 		t.Helper()
 		confirmation := contract.AcceptanceConfirmPayload{GitRevision: candidate, Note: "Synthetic decision from the isolated test business account"}
 		dispatch(qa, "agent-confirm", confirmation, false)
-		dispatch(business, "business-confirm", confirmation, true)
+		if desktop := os.Getenv("DOMAINRY_TEST_DECK_DESKTOP"); deck && desktop != "" {
+			runDeckDiscussion(t, desktop, base, run.TenantID, run.Product.ID,
+				"delivery_application::tests::confirm_procurement_with_effort", "DOMAINRY_TEST_DECK_RUN="+run.ID)
+			saved, err := loadRunState(t.Context(), store.db, store.renderer, run.TenantID, run.ID)
+			if err != nil || saved.Revision != run.Revision+1 || saved.AcceptanceReview == nil || len(saved.AcceptanceReview.Events) == 0 {
+				t.Fatalf("missing Deck confirmation after reload: %v", err)
+			}
+			events := saved.AcceptanceReview.Events
+			last := events[len(events)-1]
+			effort := last.Effort
+			if last.Kind != "acceptance_confirmed" || last.BuildID != saved.ExecutableRevision.BuildID || last.GitRevision != candidate ||
+				effort == nil || effort.BusinessMinutes == nil || *effort.BusinessMinutes != 8 || effort.AIRepairMinutes == nil || *effort.AIRepairMinutes != 3 ||
+				effort.EngineerInterventions == nil || *effort.EngineerInterventions != 0 || effort.EngineerMinutes != nil {
+				t.Fatal("Deck confirmation lost the build or the distinction between zero and unreported effort")
+			}
+			*run = saved
+		} else {
+			dispatch(business, "business-confirm", confirmation, true)
+		}
 		if run.Stage != deliveryrun.StageRelease || run.AcceptanceReview.AcceptedBy != "m-business" || len(run.QualityRuns) != expectedQA {
 			t.Fatal("incomplete persisted business acceptance")
 		}
@@ -78,7 +98,11 @@ func exerciseBusinessReview(t *testing.T, dir, base string, store *Store, fixtur
 			t.Fatal(err)
 		}
 	}
-	ready(verified)
+	if rev == "" && os.Getenv("DOMAINRY_TEST_DECK_DESKTOP") != "" {
+		exerciseOpenDeckReview(t, dir, base, store, run, verified)
+	} else {
+		ready(verified)
+	}
 	if rev == "" {
 		// QA found and repaired the problem before the first business review.
 		// The original candidate and the QA actor must still be rejected.
@@ -118,6 +142,9 @@ func exerciseBusinessReview(t *testing.T, dir, base string, store *Store, fixtur
 		BugID: bug, Outcome: "reproduced", Owner: "engineer", DeliveryUnitID: run.Feature.ID, Note: "Test reproduction",
 		EvidenceRefs: []string{"workspace:" + verified + "#evidence:reproduction.json"},
 	}, true)
+	if !deck {
+		fixture.rejectRepairAtVerification("business", strings.Repeat("e", 40))
+	}
 	fixture.implement(rev)
 	if deck {
 		selectPlaneQATarget(t, dir, base, run.TenantID, run.ID, "too-early", false,
@@ -180,15 +207,84 @@ func exerciseBusinessReview(t *testing.T, dir, base string, store *Store, fixtur
 	dispatch(qa, "agent-reopen", reopen, false)
 	dispatch(business, "failed-retest", reopen, true)
 	dispatch(business, "before-recheck", resolution, false)
-	dispatch(qa, "recheck", contract.AcceptanceBugTriagePayload{
-		BugID: bug, Outcome: "not_reproduced", Note: "复核后仍只有原审批流水一条",
-		EvidenceRefs: proof,
-	}, true)
+	for name, refs := range map[string][]string{
+		"old":        {"workspace:" + verified + "#evidence:reproduction.json"},
+		"screenshot": {"attachment://" + upload.ID},
+		"mixed":      append([]string{"workspace:" + verified + "#evidence:reproduction.json"}, proof...),
+	} {
+		dispatch(qa, "reject-recheck-"+name, contract.AcceptanceBugTriagePayload{
+			BugID: bug, Outcome: "not_reproduced", Note: "检查原单审批流水", EvidenceRefs: refs,
+		}, false)
+	}
+	t.Log("3 invalid rechecks rejected without changing the stored Delivery revision")
+	if desktop := os.Getenv("DOMAINRY_TEST_DECK_DESKTOP"); deck && desktop != "" {
+		// Give Deck the repaired review copy. No commit is needed. Its
+		// candidate digest must still match the registered workspace.
+		project := filepath.Join(dir, "product")
+		if out, err := exec.CommandContext(t.Context(), "git", "-C", project, "init", "-q").CombinedOutput(); err != nil {
+			t.Fatalf("prepare temporary review repository: %v %s", err, out)
+		}
+		runDeckDiscussion(t, desktop, base, run.TenantID, run.Product.ID,
+			"delivery_agent::tests::recheck_reopened_approval_on_the_repaired_workspace",
+			"DOMAINRY_TEST_DECK_RUN="+run.ID, "DOMAINRY_TEST_DECK_BUG="+bug, "DOMAINRY_TEST_DECK_SOURCE="+project)
+		saved, err := loadRunState(t.Context(), store.db, store.renderer, run.TenantID, run.ID)
+		if err != nil || saved.Revision != run.Revision+1 || saved.AcceptanceReview.Bugs[0].Status != deliveryrun.AcceptanceBugReadyForRetest {
+			t.Fatalf("native recheck did not return the issue to the business acceptor: %v", err)
+		}
+		*run = saved
+		proof = []string{"workspace:" + rev + "#evidence:backend/internal/domain/purchase/approval.go"}
+	} else {
+		dispatch(qa, "recheck", contract.AcceptanceBugTriagePayload{
+			BugID: bug, Outcome: "not_reproduced", Note: "复核后仍只有原审批流水一条",
+			EvidenceRefs: proof,
+		}, true)
+	}
 	dispatch(qa, "agent-resolve", resolution, false)
+	history := run.AcceptanceReview.Events
+	if last := history[len(history)-1]; last.Kind != "bug_triaged" || last.GitRevision != rev ||
+		last.BuildID != run.ExecutableRevision.BuildID || !slices.Equal(last.EvidenceRefs, proof) ||
+		run.AcceptanceReview.Bugs[0].EvidenceRefs[0] != "attachment://"+upload.ID {
+		t.Fatal("stored recheck did not separate the current QA references from the original screenshot")
+	}
 	dispatch(business, "resolve", resolution, true)
 	confirm(rev, initial+7)
+	if deck {
+		submit("retest", rev, "qa_recorded", true)
+	}
 	if run.AcceptanceReview.Bugs[0].Status != deliveryrun.AcceptanceBugResolved {
 		t.Fatal("incomplete persisted business retest")
 	}
 	t.Log("1 simulated business return, 6 fresh checks, 1 independent approval retest, business reopen, QA recheck and test business decision persisted")
+}
+
+func exerciseOpenDeckReview(t *testing.T, dir, base string, store *Store, run *deliveryrun.DeliveryRun, verified string) {
+	t.Helper()
+	driver := os.Getenv("DOMAINRY_TEST_DECK_REVIEW_DRIVER")
+	root := os.Getenv("DOMAINRY_TEST_PLANE_ROOT")
+	if !filepath.IsAbs(driver) || !filepath.IsAbs(root) || run.AcceptanceReview == nil || run.AcceptanceReview.EnvironmentRef != "" {
+		t.Fatal("missing Plane rehearsal driver or fresh acceptance review")
+	}
+	const test = "TestDeckReviewBeforeConfirmation"
+	cmd := exec.CommandContext(t.Context(), driver, "-test.run=^"+test+"$", "-test.v", "-test.count=1")
+	cmd.Dir = filepath.Join(root, "scripts", "release", "business_acceptance")
+	cmd.Env = append(cmd.Environ(), "DOMAINRY_TEST_DECK_REVIEW_DIR="+dir, "DOMAINRY_TEST_DECK_REVIEW_URL="+base)
+	out, err := cmd.CombinedOutput()
+	if err != nil || !bytes.Contains(out, []byte("--- PASS: "+test+" (")) {
+		t.Fatalf("open Deck review: %v\n%s", err, out)
+	}
+	t.Logf("%s", out)
+	// Check the actual write independently of the desktop's archived response.
+	saved, err := loadRunState(t.Context(), store.db, store.renderer, run.TenantID, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := saved.AcceptanceReview
+	if saved.Revision != run.Revision+1 || saved.Stage != deliveryrun.StageAcceptance || review == nil ||
+		review.ID != run.AcceptanceReview.ID || review.Status != deliveryrun.AcceptanceReviewOpen || review.AcceptedBy != "" ||
+		review.CandidateGitRevision != verified || review.EnvironmentRevision != verified || review.EnvironmentRef == "" ||
+		!strings.HasPrefix(review.RuntimeURL, "http://127.0.0.1:") {
+		t.Fatal("Deck did not register the verified environment on the same open review")
+	}
+	*run = saved
+	t.Log("Deck and browser rehearsal passed while the SQLite business decision was still pending")
 }

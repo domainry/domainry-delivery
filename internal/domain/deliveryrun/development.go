@@ -212,14 +212,20 @@ func validateDeliveryUnitPayload(run *DeliveryRun, unit *DeliveryUnit, command C
 	if len(payload.Diagnostics) > 100 {
 		return Invalid("delivery_unit_diagnostics_invalid")
 	}
-	for _, diagnostic := range payload.Diagnostics {
-		if strings.TrimSpace(diagnostic.Code) == "" || len(strings.TrimSpace(diagnostic.Code)) > 128 || strings.TrimSpace(diagnostic.Severity) != "error" || strings.TrimSpace(diagnostic.Path) == "" || len(strings.TrimSpace(diagnostic.Path)) > 1024 || strings.TrimSpace(diagnostic.Message) == "" || len(strings.TrimSpace(diagnostic.Message)) > 2000 || strings.TrimSpace(diagnostic.Owner) == "" || len(strings.TrimSpace(diagnostic.Owner)) > 128 || strings.TrimSpace(diagnostic.Category) == "" || len(strings.TrimSpace(diagnostic.Category)) > 128 || len(strings.TrimSpace(diagnostic.Remediation)) > 2000 {
+	for index := range payload.Diagnostics {
+		if !payload.Diagnostics[index].normalizeRepair() {
 			return Invalid("delivery_unit_diagnostics_invalid")
 		}
+	}
+	if (command.Type == commandVerificationComplete || command.Type == commandGapReport) && payload.GitRevision != unit.IntegratedGitRevision {
+		return Invalid("delivery_unit_integrated_revision_conflict")
 	}
 	if command.Type == commandGapReport {
 		if !validDeliveryGapOwner(payload.FailureOwner) || len(payload.Diagnostics) == 0 || payload.BackendGuide != nil {
 			return Invalid("delivery_unit_gap_invalid")
+		}
+		if !evidenceRefsMatchRevision(payload.EvidenceRefs, payload.GitRevision) {
+			return Invalid("delivery_unit_evidence_invalid")
 		}
 		return nil
 	}
@@ -227,14 +233,16 @@ func validateDeliveryUnitPayload(run *DeliveryRun, unit *DeliveryUnit, command C
 		return Invalid("delivery_unit_gap_invalid")
 	}
 	if command.Type == commandVerificationComplete {
-		if payload.GitRevision != unit.IntegratedGitRevision {
-			return Invalid("delivery_unit_integrated_revision_conflict")
-		}
 		return validateBackendGuideEvidenceForRun(run, payload.BackendGuide, payload.GitRevision)
 	}
-	if run.pendingDeploymentRepair(unit.ID) != nil && (payload.GitRevision == run.ExecutableRevision.CodeRevision ||
+	if run.ExecutableRevision != nil && (payload.GitRevision == run.ExecutableRevision.CodeRevision ||
 		!evidenceRefsMatchRevision(payload.EvidenceRefs, payload.GitRevision)) {
-		return Invalid("deployment_repair_revision_invalid")
+		if run.pendingDeploymentRepair(unit.ID) != nil {
+			return Invalid("deployment_repair_revision_invalid")
+		}
+		if run.pendingQualityRepair(unit) != nil {
+			return Invalid("quality_repair_revision_invalid")
+		}
 	}
 	if payload.BackendGuide != nil {
 		return Invalid("backend_guide_evidence_unexpected")
@@ -276,6 +284,11 @@ func advanceDeliveryUnit(run *DeliveryRun, unit *DeliveryUnit, command string, p
 		activateNextDeliveryUnit(run)
 	case commandGapReport:
 		targets := repairTargetsFromDiagnostics(payload.Diagnostics, payload.FailureOwner)
+		if repair := run.pendingQualityRepair(unit); repair != nil {
+			// The implementation was submitted, but verification did not
+			// accept it. Preserve its proof and resume the same source task.
+			repair.Status = DevelopmentTodoNotStarted
+		}
 		if attempt := run.pendingDeploymentRepair(unit.ID); attempt != nil {
 			// Keep the rejected implementation as evidence, then require the
 			// next submission to cover the original deployment faults as well.

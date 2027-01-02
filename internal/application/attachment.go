@@ -11,7 +11,6 @@ import (
 	"github.com/domainry/domainry-delivery/internal/domain"
 	"github.com/domainry/domainry-delivery/internal/domain/attachment"
 	"github.com/domainry/domainry-delivery/internal/domain/conversation"
-	"github.com/domainry/domainry-delivery/internal/domain/deliveryrun"
 	"github.com/domainry/domainry-foundation/entityid"
 )
 
@@ -37,7 +36,7 @@ func (service *Service) UploadFeatureAttachment(ctx context.Context, tenantID, p
 	if _, err := service.ports.Products.GetProduct(ctx, tenantID, productID); err != nil {
 		return attachment.Metadata{}, err
 	}
-	return service.uploadAttachment(ctx, tenantID, productID, featureID, actor.ID, input, attachment.MaxPerFeature)
+	return service.uploadAttachment(ctx, tenantID, productID, attachment.ForFeature(featureID), actor.ID, "", input)
 }
 
 func (service *Service) UploadAcceptanceAttachment(ctx context.Context, tenantID, deliveryRunID string, input UploadFeatureAttachment) (attachment.Metadata, error) {
@@ -55,53 +54,54 @@ func (service *Service) UploadAcceptanceAttachment(ctx context.Context, tenantID
 	if err != nil {
 		return attachment.Metadata{}, err
 	}
-	if run.Stage != deliveryrun.StageAcceptance || run.AcceptanceReview == nil || run.AcceptanceReview.Status != deliveryrun.AcceptanceReviewOpen {
+	buildID, open := run.ScreenshotBuildID()
+	if !open {
 		return attachment.Metadata{}, domain.Invalid("acceptance_stage_invalid")
 	}
-	return service.uploadAttachment(ctx, tenantID, run.Product.ID, acceptanceAttachmentScope(deliveryRunID), actor.ID, input, attachment.MaxPerAcceptanceReview)
+	return service.uploadAttachment(ctx, tenantID, run.Product.ID, attachment.ForAcceptance(deliveryRunID), actor.ID, buildID, input)
 }
 
-func (service *Service) uploadAttachment(ctx context.Context, tenantID, productID, scopeID, actorID string, input UploadFeatureAttachment, limit int) (attachment.Metadata, error) {
+func (service *Service) uploadAttachment(ctx context.Context, tenantID, productID string, scope attachment.Scope, actorID, buildID string, input UploadFeatureAttachment) (attachment.Metadata, error) {
 	contentType, extension, supported := attachment.ClassifyContent(input.Data)
 	if !supported {
 		return attachment.Metadata{}, domain.Invalid("attachment_type_unsupported")
 	}
-	id, err := entityid.Derive("delatt", "delivery.attachment", tenantID, productID, scopeID, input.ClientID)
+	id, err := entityid.Derive("delatt", "delivery.attachment", tenantID, productID, scope.Kind(), scope.ID(), input.ClientID)
 	if err != nil {
 		return attachment.Metadata{}, domain.Invalid("request_invalid")
 	}
 	contentDigest := sha256.Sum256(input.Data)
 	sha := hex.EncodeToString(contentDigest[:])
-	if previous, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, productID, scopeID, id); err == nil {
-		if previous.Filename == input.Filename && previous.SHA256 == sha && previous.CreatedBy == actorID && previous.DeviceID == input.DeviceID {
+	metadata := attachment.Metadata{
+		ID: id, Filename: input.Filename, ContentType: contentType, Bytes: int64(len(input.Data)), SHA256: sha,
+		CreatedBy: actorID, DeviceID: input.DeviceID, BuildID: buildID, Active: true, Revision: 1,
+	}
+	if previous, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, productID, scope, id); err == nil {
+		if previous.SameUpload(metadata) {
 			return previous, nil
 		}
 		return attachment.Metadata{}, domain.ConflictCode("idempotency_key_reused")
 	} else if !isNotFound(err) {
 		return attachment.Metadata{}, err
 	}
-	current, err := service.ports.AttachmentRecords.ListAttachments(ctx, tenantID, productID, scopeID)
+	current, err := service.ports.AttachmentRecords.ListAttachments(ctx, tenantID, productID, scope)
 	if err != nil {
 		return attachment.Metadata{}, err
 	}
-	if len(current) >= limit {
+	if len(current) >= scope.Limit() {
 		return attachment.Metadata{}, domain.Invalid("attachment_limit_exceeded")
 	}
 	createdAt := service.now().UTC()
 	objectKey := attachment.BuildObjectKey(createdAt, id, sha, extension)
 	stored, err := service.ports.Attachments.Put(ctx, attachment.PutRequest{
 		TenantID: tenantID, ObjectKey: objectKey, ContentType: contentType,
-		Content: input.Data, ContentSHA256: sha, IdempotencyKey: input.ClientID,
+		Content: input.Data, ContentSHA256: sha, IdempotencyKey: id,
 	})
 	if err != nil {
 		return attachment.Metadata{}, err
 	}
-	metadata := attachment.Metadata{
-		ID: id, Filename: input.Filename, ContentType: contentType, Bytes: int64(len(input.Data)),
-		SHA256: sha, ContentRef: stored.ContentRef, Active: true, Revision: 1,
-		CreatedBy: actorID, DeviceID: input.DeviceID, CreatedAt: createdAt.UnixMilli(),
-	}
-	return service.ports.AttachmentRecords.PutAttachment(ctx, tenantID, productID, scopeID, metadata)
+	metadata.ContentRef, metadata.CreatedAt = stored.ContentRef, createdAt.UnixMilli()
+	return service.ports.AttachmentRecords.PutAttachment(ctx, tenantID, productID, scope, metadata)
 }
 
 func (service *Service) ListFeatureAttachments(ctx context.Context, tenantID, productID, featureID string) ([]attachment.Metadata, error) {
@@ -114,7 +114,7 @@ func (service *Service) ListFeatureAttachments(ctx context.Context, tenantID, pr
 	if _, err := service.ports.Products.GetProduct(ctx, tenantID, productID); err != nil {
 		return nil, err
 	}
-	return service.ports.AttachmentRecords.ListAttachments(ctx, tenantID, productID, featureID)
+	return service.ports.AttachmentRecords.ListAttachments(ctx, tenantID, productID, attachment.ForFeature(featureID))
 }
 
 func (service *Service) DownloadFeatureAttachment(ctx context.Context, tenantID, productID, featureID, attachmentID string) (attachment.Download, error) {
@@ -124,7 +124,7 @@ func (service *Service) DownloadFeatureAttachment(ctx context.Context, tenantID,
 	if !conversation.ValidID(productID) || !conversation.ValidID(featureID) || !conversation.ValidID(attachmentID) {
 		return attachment.Download{}, domain.Invalid("request_invalid")
 	}
-	metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, productID, featureID, attachmentID)
+	metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, productID, attachment.ForFeature(featureID), attachmentID)
 	if err != nil {
 		return attachment.Download{}, err
 	}
@@ -150,7 +150,7 @@ func (service *Service) DownloadAcceptanceAttachment(ctx context.Context, tenant
 	if err != nil {
 		return attachment.Download{}, err
 	}
-	metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, run.Product.ID, acceptanceAttachmentScope(deliveryRunID), attachmentID)
+	metadata, err := service.ports.AttachmentRecords.GetAttachment(ctx, tenantID, run.Product.ID, attachment.ForAcceptance(deliveryRunID), attachmentID)
 	if err != nil {
 		return attachment.Download{}, err
 	}
@@ -172,7 +172,7 @@ func (service *Service) RemoveFeatureAttachment(ctx context.Context, tenantID, p
 	if !conversation.ValidID(productID) || !conversation.ValidID(featureID) || !conversation.ValidID(attachmentID) || !conversation.ValidID(clientID) || !conversation.ValidID(deviceID) || expectedRevision == 0 {
 		return attachment.Metadata{}, domain.Invalid("request_invalid")
 	}
-	return service.ports.AttachmentRecords.RemoveAttachment(ctx, tenantID, productID, featureID, attachmentID, clientID, deviceID, expectedRevision)
+	return service.ports.AttachmentRecords.RemoveAttachment(ctx, tenantID, productID, attachment.ForFeature(featureID), attachmentID, clientID, deviceID, expectedRevision)
 }
 
 func (service *Service) RemoveAcceptanceAttachment(ctx context.Context, tenantID, deliveryRunID, attachmentID, clientID, deviceID string, expectedRevision uint64) (attachment.Metadata, error) {
@@ -186,11 +186,7 @@ func (service *Service) RemoveAcceptanceAttachment(ctx context.Context, tenantID
 	if err != nil {
 		return attachment.Metadata{}, err
 	}
-	return service.ports.AttachmentRecords.RemoveAttachment(ctx, tenantID, run.Product.ID, acceptanceAttachmentScope(deliveryRunID), attachmentID, clientID, deviceID, expectedRevision)
-}
-
-func acceptanceAttachmentScope(deliveryRunID string) string {
-	return "acceptance-" + deliveryRunID
+	return service.ports.AttachmentRecords.RemoveAttachment(ctx, tenantID, run.Product.ID, attachment.ForAcceptance(deliveryRunID), attachmentID, clientID, deviceID, expectedRevision)
 }
 
 func invalidFilename(name string) bool {

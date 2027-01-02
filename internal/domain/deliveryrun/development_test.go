@@ -41,6 +41,91 @@ func TestDeliveryUnitUsesOneAdaptiveEngineerBoundary(t *testing.T) {
 	}
 }
 
+func TestRepairKeepsDistinctDiagnosticsAndReplacesResolvedFindings(t *testing.T) {
+	run := testfixture.DemoDeliveryRun(time.Now().UTC())
+	verifier := delivery.Actor{ID: "integrated-verifier", Kind: delivery.ActorSystem}
+	rev := strings.Repeat("a", 40)
+	advanceUnitAtRevision(t, &run, agent("engineer"), "delivery_unit.implementation.complete", "implementation", rev)
+	report := func(diagnostics ...delivery.GateDiagnostic) error {
+		return applyUnitAtRevision(&run, verifier, "delivery_unit.gap.report", "verification", rev, "engineer", diagnostics)
+	}
+	first := delivery.GateDiagnostic{
+		Code: "invalid_reference", Category: "model", Severity: "error", Owner: "project_model",
+		Path: "backend/model.json", Message: "Line 12: unknown role", Remediation: "Declare the approver",
+	}
+	second, other, advice := first, first, first
+	second.Message, second.Remediation = "Line 41: unknown action", "Bind the approval action"
+	other.Path = "backend/check.go"
+	advice.Remediation = "Correct the existing role reference"
+	for _, field := range []string{"code", "category", "path"} {
+		bad := first
+		switch field {
+		case "code":
+			bad.Code += "\x00suffix"
+		case "category":
+			bad.Category += "\x00suffix"
+		case "path":
+			bad.Path += "\x00suffix"
+		}
+		assertCode(t, report(first, bad), "delivery_unit_diagnostics_invalid")
+	}
+	if err := report(first, other, second, first, advice); err != nil {
+		t.Fatal(err)
+	}
+	items := run.DeliveryUnits[0].DevelopmentRepairItems
+	if len(items) != 2 || len(run.DeliveryUnits[0].LatestGate.Diagnostics) != 5 {
+		t.Fatal("expected two work items and five original diagnostics")
+	}
+	detail := items[0].Detail
+	for _, part := range []string{first.Code, first.Path, first.Remediation, second.Message, second.Remediation, advice.Remediation} {
+		if strings.Count(detail, part) != 1 {
+			t.Fatalf("expected %q once in %q", part, detail)
+		}
+	}
+	if strings.Index(detail, first.Message) < 0 || strings.Index(detail, first.Message) > strings.Index(detail, second.Message) ||
+		strings.Contains(items[1].Detail, second.Message) || !strings.Contains(items[1].Detail, other.Path) {
+		t.Fatal("findings lost their order or crossed paths")
+	}
+	id := items[0].ID
+	rev = strings.Repeat("b", 40)
+	advanceUnitAtRevision(t, &run, agent("engineer"), "delivery_unit.implementation.complete", "implementation", rev)
+	if err := report(second); err != nil {
+		t.Fatal(err)
+	}
+	items = run.DeliveryUnits[0].DevelopmentRepairItems
+	if len(items) != 2 || items[0].ID != id || len(items[0].Evidence) != 1 || items[0].Status == delivery.DevelopmentTodoCompleted ||
+		strings.Contains(items[0].Detail, first.Message) || !strings.Contains(items[0].Detail, second.Remediation) ||
+		items[1].Status != delivery.DevelopmentTodoCompleted {
+		t.Fatal("the new gate must preserve prior work and reopen only the remaining finding")
+	}
+}
+
+func TestVerificationGapMustBindTheSubmittedSourceAndEvidence(t *testing.T) {
+	run := testfixture.DemoDeliveryRun(time.Now().UTC())
+	rev, stale := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	advanceUnitAtRevision(t, &run, agent("engineer"), "delivery_unit.implementation.complete", "implementation", rev)
+	actor := delivery.Actor{ID: "integrated-verifier", Kind: delivery.ActorSystem}
+	report := func(source, evidence string) error {
+		return apply(&run, actor, "delivery_unit.gap.report", map[string]any{
+			"delivery_unit_id": run.Feature.ID, "phase": "verification", "git_revision": source,
+			"summary": "Verification failed", "failure_owner": "engineer",
+			"evidence_refs": []string{"workspace:" + rev + "#evidence:check.json", "workspace:" + evidence + "#evidence:diagnostic:backend/model.json"},
+			"diagnostics": []delivery.GateDiagnostic{{
+				Code: "invalid_reference", Category: "model", Severity: "error", Owner: "project_model",
+				Path: "backend/model.json", Message: "Unknown role",
+			}},
+		})
+	}
+	assertCode(t, report(stale, stale), "delivery_unit_integrated_revision_conflict")
+	assertCode(t, report(rev, stale), "delivery_unit_evidence_invalid")
+	if run.DeliveryUnits[0].Phase != delivery.DeliveryUnitVerification || len(run.DeliveryUnits[0].DevelopmentRepairItems) != 0 {
+		t.Fatal("a stale report reopened the current implementation")
+	}
+	if err := report(rev, rev); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestVerificationMustBindTheIntegratedRevision(t *testing.T) {
 	run := testfixture.DemoDeliveryRun(time.Now().UTC())
 	advanceUnitAtRevision(t, &run, agent("engineer"), "delivery_unit.implementation.complete", "implementation", strings.Repeat("a", 40))

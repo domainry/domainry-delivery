@@ -8,6 +8,7 @@ import (
 
 	"github.com/domainry/domainry-delivery/internal/application"
 	"github.com/domainry/domainry-delivery/internal/domain"
+	"github.com/domainry/domainry-delivery/internal/domain/attachment"
 	commanddomain "github.com/domainry/domainry-delivery/internal/domain/command"
 	"github.com/domainry/domainry-delivery/internal/domain/deliveryrun"
 	productdomain "github.com/domainry/domainry-delivery/internal/domain/product"
@@ -180,7 +181,7 @@ func (store *Store) Transact(
 	deliveryRunID string,
 	mutation application.Mutation,
 	expectedRevision uint64,
-	mutate func(*deliveryrun.DeliveryRun) error,
+	mutate application.RunMutation,
 	install func(*productdomain.Product, *deliveryrun.DeliveryRun) error,
 ) (deliveryrun.DeliveryRun, error) {
 	return executeCommand(ctx, store, commandTarget{
@@ -194,7 +195,10 @@ func (store *Store) Transact(
 		if expectedRevision != actualRevision {
 			return deliveryrun.DeliveryRun{}, domain.Conflict(actualRevision)
 		}
-		if err := mutate(&run); err != nil {
+		lookup := func(id string) (attachment.Metadata, error) {
+			return store.readAttachment(ctx, transaction, tenantID, run.Product.ID, attachment.ForAcceptance(deliveryRunID), id)
+		}
+		if err := mutate(&run, lookup); err != nil {
 			return deliveryrun.DeliveryRun{}, err
 		}
 		if (run.Stage == deliveryrun.StageLive || run.Stage == deliveryrun.StageVerified || mutation.CommandType == commanddomain.ReleaseDeployResult) && install != nil {

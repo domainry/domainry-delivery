@@ -8,12 +8,8 @@ import (
 // ProjectionFor is the only source of workflow actions consumed by clients.
 func ProjectionFor(run DeliveryRun) Projection {
 	workflow := Workflow{AvailableActions: []AvailableAction{}, ReleaseGates: deliveryUnitReleaseGates(&run)}
-	if runIsLive(&run) {
-		for _, release := range run.Releases {
-			if release.Status == ReleaseLive {
-				workflow.AvailableActions = append(workflow.AvailableActions, catalogAction(commandReleaseDeployResult, release.ID))
-			}
-		}
+	if release := run.currentRelease(); release != nil && release.Status == ReleaseLive {
+		workflow.AvailableActions = append(workflow.AvailableActions, catalogAction(commandReleaseDeployResult, release.ID))
 		return Projection{DeliveryRun: run, Workflow: workflow}
 	}
 	if activeDeliveryUnit(&run) != nil {

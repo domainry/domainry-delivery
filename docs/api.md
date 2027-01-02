@@ -67,6 +67,14 @@ base64 before `acceptance.bug.report`, submits only the resulting
 the authenticated DeliveryRun endpoint. Screenshot bytes never enter the
 DeliveryRun JSON, acceptance event stream, or SQL BLOB columns.
 
+Delivery records the owner type and ID separately. A Feature and a DeliveryRun
+may have the same ID. A Feature name beginning with `acceptance-` is still a
+Feature. A screenshot also belongs to the executable build under review at
+upload time. Rebuilding the same source starts a new attachment context for
+bug reports. Upload a new screenshot with a fresh `client_id`. Prior images
+remain readable through their original run for historical review. Retrying an
+already recorded report with the same command returns its original receipt.
+
 Product commands come from the typed command catalog:
 
 - `product.create`, `product.delete`, `product.restore`
@@ -141,6 +149,17 @@ closes the attempt and leaves the run in the release stage. It creates no
 installation. A manual deployment needs a new provider receipt and the current
 release gates. An existing live release cannot be replaced by a smoke result.
 
+Retry an interrupted submission with its original `client_id`, revision and
+payload. A new deployment or inspection needs a fresh receipt across all
+releases in the same DeliveryRun. Reusing a provider receipt or a manual
+`review_ref` returns `deployment_receipt_reused`. Reuse involving a temporary
+check returns `deployment_smoke_receipt_reused`.
+
+An explicit `unpublished` result must identify the last successful deployment
+being removed, with the same environment and receipt and no launch URL.
+Removing it preserves the installed ProductRevision. A subsequent deployment
+of the same release needs a new provider version and receipt.
+
 For a failed deployment with `failure_kind=source`, the adapter supplies
 `failure_owner`, `delivery_unit_id` and the build diagnostics. Delivery opens
 repair tasks for that unit and clears the previous release checks. When the
@@ -198,14 +217,51 @@ implementation and trusted integrated verification. Model checks, contract
 checks, and real Runtime Journeys run inside verification; they are not
 separate Agent phases.
 
+`delivery_unit.gap.report` must name the current integrated revision. Each
+evidence reference must match `workspace:<revision>#evidence:<path>`.
+A stale report returns `delivery_unit_integrated_revision_conflict`. A mixed
+set of references returns `delivery_unit_evidence_invalid`. Both leave the
+current implementation in verification.
+
 `delivery_unit.gap.report` preserves unaffected completed work and its
 evidence. Delivery derives stable repair identities from the routed diagnostic
 owner, code, category, and path, then creates or reopens only internal repair
 items in the owning phase. A repeated failure for the same diagnostic reuses
-the existing repair item. Only the owning phase and affected downstream gates
-are revalidated; the complete development sequence is not replayed.
+the existing repair item. For both verification and deployment, its detail
+keeps each distinct diagnostic and suggested correction in report order.
+Identical findings appear once in the task. The original gate or deployment
+attempt keeps the submitted diagnostic list. Reopening the same task replaces
+its current findings and preserves its implementation evidence. Delivery
+revalidates the owning phase and affected downstream gates.
+
+## QA submissions and repairs
+
+Submit `quality.record` only for a case listed in the current
+`available_actions`. The integrated revision needs its own recorded executable
+before QA can begin. The server returns `delivery.quality_revision_conflict`
+if the executable and the verified source do not match. A new command for
+a passed case, a case outside the current repair scope, or a completed
+historical check returns `delivery.quality_case_not_pending` while testing
+or reviewing. A blocked case remains pending. On a lost response, retry the
+original command with its original `client_id` to recover the saved receipt.
+
+For a `quality_case` or reproduced `acceptance_bug`, submit a changed
+revision and bind every implementation reference to that revision with
+`workspace:<revision>#evidence:<path>`. Reusing the failed source or proofs
+from another revision returns `delivery.quality_repair_revision_invalid`.
+If integrated verification rejects an implementation, the originating task
+reopens alongside the new diagnostic. Each submission keeps its own evidence.
+The rejected implementation has no executable or QA pass of its own.
 
 ## Business retests
+
+For `acceptance.bug.triage`, send the evidence for this QA check only.
+Both `reproduced` and `not_reproduced` require at least one distinct
+`workspace:<candidate revision>#evidence:<path>` reference. Obtain the
+candidate from the active review. The report already owns the screenshot.
+Do not copy the issue's cumulative `evidence_refs` into a new command.
+Stale, mixed, duplicate or screenshot-only references return
+`delivery.acceptance_bug_triage_invalid` before the issue changes state.
 
 A reproduced acceptance bug appends one immutable test case with ID
 `T-<bug ID>`. Reopening and reproducing the same issue reuses its case and

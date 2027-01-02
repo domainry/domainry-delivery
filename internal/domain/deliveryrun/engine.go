@@ -123,14 +123,17 @@ func recordExecutableRevision(run *DeliveryRun, command Command, now time.Time) 
 	}
 	baseRevision = executableRevisionBase(run, payload.CodeRevision)
 	requiredTestCaseIDs := requiredQualityCaseIDs(run, payload.CodeRevision)
+	// The registration event identifies this build even when a repair restores
+	// identical source, model and product version within the same clock tick.
+	buildID := appendActivity(run, command.Actor, "product_revision_recorded", fmt.Sprintf("ProductRevision R%d recorded", baseRevision+1), payload.EvidenceRef, now)
 	run.ExecutableRevision = &ExecutableProductRevision{
+		BuildID:      buildID,
 		BaseRevision: baseRevision, TargetRevision: baseRevision + 1,
 		Content: clone(payload.Content), EvidenceRef: payload.EvidenceRef,
 		CodeRevision: payload.CodeRevision, ModelSHA256: payload.ModelSHA256,
 		RequiredTestCaseIDs: requiredTestCaseIDs,
 		RecordedBy:          command.Actor.ID, RecordedAt: now,
 	}
-	appendActivity(run, command.Actor, "product_revision_recorded", fmt.Sprintf("ProductRevision R%d recorded", baseRevision+1), payload.EvidenceRef, now)
 	return nil
 }
 
@@ -246,9 +249,9 @@ func approveRelease(run *DeliveryRun, command Command, now time.Time) error {
 	if err := decode(command.Payload, &payload); err != nil {
 		return err
 	}
-	release := findRelease(run, payload.ReleaseID)
-	if release == nil {
-		return NotFound("Release", payload.ReleaseID)
+	release, err := run.releaseForCommand(payload.ReleaseID)
+	if err != nil {
+		return err
 	}
 	if release.Status != ReleaseDraft {
 		return Invalid("release_not_draft")
@@ -262,10 +265,8 @@ func approveRelease(run *DeliveryRun, command Command, now time.Time) error {
 }
 
 func DeriveStage(run *DeliveryRun) Stage {
-	for _, release := range run.Releases {
-		if release.Status == ReleaseLive {
-			return StageLive
-		}
+	if release := run.currentRelease(); release != nil && release.Status == ReleaseLive {
+		return StageLive
 	}
 	return deriveStage(run)
 }
@@ -335,8 +336,10 @@ func AgentContextFor(run DeliveryRun) AgentContext {
 	}
 }
 
-func appendActivity(run *DeliveryRun, actor Actor, kind, title, detail string, now time.Time) {
-	run.Activity = append(run.Activity, ActivityEvent{ID: newID("event"), Kind: kind, Title: title, Detail: detail, ActorID: actor.ID, OccurredAt: now})
+func appendActivity(run *DeliveryRun, actor Actor, kind, title, detail string, now time.Time) string {
+	id := newID("event")
+	run.Activity = append(run.Activity, ActivityEvent{ID: id, Kind: kind, Title: title, Detail: detail, ActorID: actor.ID, OccurredAt: now})
+	return id
 }
 
 func validResult(result CheckResult, blocked bool) bool {

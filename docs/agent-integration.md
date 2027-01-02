@@ -27,6 +27,15 @@ returns stable `conversation://` and `attachment://` source identities. The PM
 runtime reads the files as business input and attaches relevant source IDs to
 changed PRD records. Deck archives each PM reply and keeps an account-scoped
 local outbox for retrying failed message saves with the same `client_id`.
+
+The message POST echoes `client_id` only to the sender. Delivery returns the
+original receipt and timestamp on replay within the same Tenant, Product
+and Feature. A different author, device, turn, role, text or attachment
+sequence with that ID returns `idempotency_key_reused`. Shared message
+history omits the client ID. Deck checks the signed-in tenant and user
+before each send and removes an outbox entry only after the receipt matches
+the saved event. Retrying the archive does not start a new PM turn.
+
 Delivery verifies cited messages and attachments in the same Tenant,
 Product and Feature before `feature.discovery.replace` commits. Feature
 confirmation copies the lineage into the immutable FeatureRevision.

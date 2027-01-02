@@ -32,7 +32,7 @@ func (*acceptanceRunStore) ListDeliveryRunSummaries(context.Context, string, str
 	panic("not used")
 }
 
-func (*acceptanceRunStore) Transact(context.Context, string, string, Mutation, uint64, func(*deliveryrun.DeliveryRun) error, func(*product.Product, *deliveryrun.DeliveryRun) error) (deliveryrun.DeliveryRun, error) {
+func (*acceptanceRunStore) Transact(context.Context, string, string, Mutation, uint64, RunMutation, func(*product.Product, *deliveryrun.DeliveryRun) error) (deliveryrun.DeliveryRun, error) {
 	panic("not used")
 }
 
@@ -54,22 +54,22 @@ func (store *acceptanceAttachmentStore) Get(_ context.Context, _ string, content
 	return bytes.Clone(content), nil
 }
 
-func (store *acceptanceAttachmentStore) PutAttachment(_ context.Context, _, productID, scopeID string, metadata attachment.Metadata) (attachment.Metadata, error) {
-	store.metadata[productID+"/"+scopeID+"/"+metadata.ID] = metadata
+func (store *acceptanceAttachmentStore) PutAttachment(_ context.Context, _, productID string, scope attachment.Scope, metadata attachment.Metadata) (attachment.Metadata, error) {
+	store.metadata[productID+"/"+scope.Kind()+"/"+scope.ID()+"/"+metadata.ID] = metadata
 	return metadata, nil
 }
 
-func (store *acceptanceAttachmentStore) GetAttachment(_ context.Context, _, productID, scopeID, attachmentID string) (attachment.Metadata, error) {
-	metadata, ok := store.metadata[productID+"/"+scopeID+"/"+attachmentID]
+func (store *acceptanceAttachmentStore) GetAttachment(_ context.Context, _, productID string, scope attachment.Scope, attachmentID string) (attachment.Metadata, error) {
+	metadata, ok := store.metadata[productID+"/"+scope.Kind()+"/"+scope.ID()+"/"+attachmentID]
 	if !ok {
 		return attachment.Metadata{}, domain.NotFound("attachment", attachmentID)
 	}
 	return metadata, nil
 }
 
-func (store *acceptanceAttachmentStore) ListAttachments(_ context.Context, _, productID, scopeID string) ([]attachment.Metadata, error) {
+func (store *acceptanceAttachmentStore) ListAttachments(_ context.Context, _, productID string, scope attachment.Scope) ([]attachment.Metadata, error) {
 	result := make([]attachment.Metadata, 0)
-	prefix := productID + "/" + scopeID + "/"
+	prefix := productID + "/" + scope.Kind() + "/" + scope.ID() + "/"
 	for key, metadata := range store.metadata {
 		if len(key) >= len(prefix) && key[:len(prefix)] == prefix && metadata.Active {
 			result = append(result, metadata)
@@ -78,8 +78,8 @@ func (store *acceptanceAttachmentStore) ListAttachments(_ context.Context, _, pr
 	return result, nil
 }
 
-func (store *acceptanceAttachmentStore) RemoveAttachment(ctx context.Context, tenantID, productID, scopeID, attachmentID, clientID, deviceID string, expectedRevision uint64) (attachment.Metadata, error) {
-	metadata, err := store.GetAttachment(ctx, tenantID, productID, scopeID, attachmentID)
+func (store *acceptanceAttachmentStore) RemoveAttachment(ctx context.Context, tenantID, productID string, scope attachment.Scope, attachmentID, clientID, deviceID string, expectedRevision uint64) (attachment.Metadata, error) {
+	metadata, err := store.GetAttachment(ctx, tenantID, productID, scope, attachmentID)
 	if err != nil {
 		return attachment.Metadata{}, err
 	}
@@ -89,7 +89,7 @@ func (store *acceptanceAttachmentStore) RemoveAttachment(ctx context.Context, te
 	metadata.Active = false
 	metadata.Revision++
 	metadata.RemoveDeviceID = deviceID
-	store.metadata[productID+"/"+scopeID+"/"+attachmentID] = metadata
+	store.metadata[productID+"/"+scope.Kind()+"/"+scope.ID()+"/"+attachmentID] = metadata
 	return metadata, nil
 }
 
@@ -100,7 +100,10 @@ func TestAcceptanceScreenshotIsStoredAndReadThroughTheDeliveryRunScope(t *testin
 	}
 	runs := &acceptanceRunStore{run: deliveryrun.DeliveryRun{
 		ID: "run-1", TenantID: "tenant-1", Product: deliveryrun.ProductSnapshot{ID: "product-1"}, Stage: deliveryrun.StageAcceptance,
-		AcceptanceReview: &deliveryrun.AcceptanceReview{ID: "acceptance-1", Status: deliveryrun.AcceptanceReviewOpen},
+		ExecutableRevision: &deliveryrun.ExecutableProductRevision{BuildID: "build-a", CodeRevision: "same-source"},
+		AcceptanceReview: &deliveryrun.AcceptanceReview{
+			ID: "acceptance-1", Status: deliveryrun.AcceptanceReviewOpen, CandidateBuildID: "build-a", CandidateGitRevision: "same-source",
+		},
 	}}
 	attachments := &acceptanceAttachmentStore{metadata: map[string]attachment.Metadata{}, objects: map[string][]byte{}}
 	service := NewService(Ports{Runs: runs, Attachments: attachments, AttachmentRecords: attachments})
@@ -122,8 +125,37 @@ func TestAcceptanceScreenshotIsStoredAndReadThroughTheDeliveryRunScope(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.validateAcceptanceBugAttachment(ctx, "tenant-1", "run-1", payload); err != nil {
+	lookup := func(id string) (attachment.Metadata, error) {
+		return attachments.GetAttachment(ctx, "tenant-1", "product-1", attachment.ForAcceptance("run-1"), id)
+	}
+	if err := validateAcceptanceBugAttachment(&runs.run, lookup, payload); err != nil {
 		t.Fatalf("validate bug screenshot: %v", err)
+	}
+	reviewer := WithTrustedPrincipal(t.Context(), "tenant-1", domain.Actor{ID: "reviewer", Kind: domain.ActorHuman}, PermissionProductRead)
+	if _, err := service.DownloadFeatureAttachment(reviewer, "tenant-1", "product-1", "acceptance-run-1", uploaded.ID); !isNotFound(err) {
+		t.Errorf("a feature name cannot select the acceptance screenshot: %v", err)
+	}
+	runs.run.ExecutableRevision.BuildID = "build-b"
+	runs.run.AcceptanceReview.CandidateBuildID = "build-b"
+	if err := validateAcceptanceBugAttachment(&runs.run, lookup, payload); err == nil {
+		t.Error("a new build of the same source accepted an earlier screenshot")
+	}
+	if _, err := service.UploadAcceptanceAttachment(ctx, "tenant-1", "run-1", UploadFeatureAttachment{
+		ClientID: "upload-1", DeviceID: "device-1", Filename: "acceptance.png", Data: content,
+	}); err == nil {
+		t.Error("a stale upload retry was attached to a new build")
+	}
+	if old, err := service.DownloadAcceptanceAttachment(ctx, "tenant-1", "run-1", uploaded.ID); err != nil || old.Data != downloaded.Data {
+		t.Fatalf("original screenshot lost after rebuilding: %v", err)
+	}
+	fresh, err := service.UploadAcceptanceAttachment(ctx, "tenant-1", "run-1", UploadFeatureAttachment{
+		ClientID: "upload-2", DeviceID: "device-1", Filename: "acceptance.png", Data: content,
+	})
+	if err != nil || fresh.ID == uploaded.ID || fresh.BuildID != "build-b" {
+		t.Fatalf("fresh screenshot was not bound to the new build: %+v %v", fresh, err)
+	}
+	if err := validateAcceptanceBugAttachment(&runs.run, lookup, bytes.ReplaceAll(payload, []byte(uploaded.ID), []byte(fresh.ID))); err != nil {
+		t.Fatalf("fresh screenshot was rejected: %v", err)
 	}
 	removed, err := service.RemoveAcceptanceAttachment(ctx, "tenant-1", "run-1", uploaded.ID, "remove-1", "device-1", uploaded.Revision)
 	if err != nil || removed.Active {

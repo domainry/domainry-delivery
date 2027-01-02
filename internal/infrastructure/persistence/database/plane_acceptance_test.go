@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -98,6 +99,12 @@ func startConfirmedDelivery(t *testing.T, service *application.Service, base pro
 	if err != nil {
 		t.Fatal(err)
 	}
+	return exerciseStartedDelivery(t, service, run, content)
+}
+
+func exerciseStartedDelivery(t *testing.T, service *application.Service, run deliveryrun.DeliveryRun, content product.ProductRevisionContent) deliveryFixture {
+	t.Helper()
+	ctx, feature := t.Context(), run.Feature.ID
 	dispatch := func(suffix string, actor domain.Actor, command string, payload any) {
 		t.Helper()
 		run = dispatchRunCommand(t, ctx, service, run, feature+"-"+suffix, actor, command, payload)
@@ -105,6 +112,8 @@ func startConfirmedDelivery(t *testing.T, service *application.Service, base pro
 	models := make(map[string]string)
 	implement := func(rev string) {
 		t.Helper()
+		// A fresh implementation may restore source used in an earlier round.
+		attempt := strconv.FormatUint(run.Revision, 10) + "-" + rev
 		model := strings.Repeat("d", 64)
 		if strings.HasPrefix(rev, "workspace-") {
 			model = models[rev]
@@ -127,14 +136,73 @@ func startConfirmedDelivery(t *testing.T, service *application.Service, base pro
 				guide["model_sha256"] = model
 				input["backend_guide"] = guide
 			}
-			dispatch(phase.name+rev, phase.actor, phase.command, input)
+			dispatch(phase.name+attempt, phase.actor, phase.command, input)
 		}
-		dispatch("record-"+rev, rd, "product_revision.record", map[string]any{
+		dispatch("record-"+attempt, domain.Actor{ID: "rd-agent", Kind: domain.ActorAgent}, "product_revision.record", map[string]any{
 			"content":      content,
 			"evidence_ref": "workspace:" + rev + "#evidence:product.json", "code_revision": rev, "model_sha256": model,
 		})
 	}
 	return deliveryFixture{run: &run, models: models, implement: implement, dispatch: dispatch}
+}
+
+func TestReturningBuildRechecksSQLiteHistory(t *testing.T) {
+	store := openTestStore(t)
+	defer store.Close()
+	service := application.NewService(application.Ports{Products: store, Runs: store, Lifecycle: store})
+	f := prepareDelivery(t, store, service, "procurement", []product.FeatureAcceptanceScenario{
+		{ID: "T1", Title: "Create order", Given: []string{"Buyer"}, When: "Submit", Then: []string{"Created once"}},
+		{ID: "T2", Title: "Approval", Given: []string{"Buyer"}, When: "Self approve", Then: []string{"Denied"}},
+	})
+	qa := domain.Actor{ID: "qa-agent", Kind: domain.ActorAgent}
+	check := func(index int, result string) {
+		t.Helper()
+		build := f.run.ExecutableRevision
+		id := f.run.TestCases[index].ID
+		payload := map[string]any{
+			"test_case_id": id, "git_revision": build.CodeRevision, "result": result,
+			"note": "Check " + id, "evidence_refs": []string{"workspace:" + build.CodeRevision + "#evidence:" + id + ".json"},
+		}
+		if result == "fail" {
+			payload["failure_owner"] = "engineer"
+		}
+		f.dispatch(build.BuildID+"-"+id, qa, "quality.record", payload)
+	}
+	a, b := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	f.implement(a)
+	check(0, "pass")
+	check(1, "fail")
+	f.implement(b)
+	check(1, "fail")
+	f.implement(a)
+	if f.run.Stage != deliveryrun.StageTesting || f.run.ExecutableRevision.BuildID == f.run.QualityRuns[0].BuildID {
+		t.Fatal("the new executable inherited its original build")
+	}
+	check(1, "pass")
+	if f.run.Stage != deliveryrun.StageTesting || f.run.AcceptanceReview != nil {
+		t.Fatal("a pass on the first build opened acceptance for the third")
+	}
+	check(0, "pass")
+	saved, err := loadRunState(t.Context(), store.db, store.renderer, f.run.TenantID, f.run.ID)
+	if err != nil || saved.Stage != deliveryrun.StageAcceptance || saved.AcceptanceReview == nil ||
+		saved.AcceptanceReview.CandidateBuildID != saved.ExecutableRevision.BuildID || len(saved.QualityRuns) != 5 {
+		t.Fatalf("wrong review or missing QA history after reopening SQLite: %v", err)
+	}
+	build := saved.ExecutableRevision.BuildID
+	for i, q := range saved.QualityRuns {
+		if q.BuildID == "" || (q.BuildID == build) != (i >= 3) {
+			t.Fatalf("misattributed persisted QA row %d", i)
+		}
+	}
+	if dst := os.Getenv("DOMAINRY_TEST_RETURNING_BUILD"); dst != "" {
+		raw, err := utcjson.Marshal(deliveryrun.ProjectionFor(saved))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func recordAcceptanceProjection(t *testing.T, store *Store, service *application.Service, feature string, ids []string) deliveryrun.Projection {

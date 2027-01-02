@@ -7,6 +7,37 @@ import (
 	delivery "github.com/domainry/domainry-delivery/internal/domain/deliveryrun"
 )
 
+func TestReleaseRequiresPreviewAndDecisionForThisBuild(t *testing.T) {
+	run := startAcceptance(t)
+	build := run.ExecutableRevision
+	mustApply(t, &run, human("m-business"), "acceptance.confirm", map[string]any{
+		"git_revision": build.CodeRevision, "note": "Checked both routes.",
+	})
+	events := run.AcceptanceReview.Events
+	if delivery.DeriveStage(&run) != delivery.StageRelease || len(events) < 2 {
+		t.Fatal("expected an accepted preview")
+	}
+	for i, kind := range []string{"acceptance_environment_ready", "acceptance_confirmed"} {
+		event := &events[len(events)-2+i]
+		matches := 0
+		for _, activity := range run.Activity {
+			if activity.ID == event.ID && activity.Kind == kind && activity.Detail == event.Note {
+				matches++
+			}
+		}
+		if event.BuildID != build.BuildID || event.ID == "" || matches != 1 {
+			t.Fatalf("%s is not linked to the reviewed build and activity", kind)
+		}
+		for _, wrong := range []string{"", "another-build-of-the-same-source"} {
+			event.BuildID = wrong
+			if delivery.DeriveStage(&run) != delivery.StageAcceptance {
+				t.Fatalf("%s from %q released this build", kind, wrong)
+			}
+		}
+		event.BuildID = build.BuildID
+	}
+}
+
 func TestAcceptanceEffortBelongsToOneConfirmation(t *testing.T) {
 	run := startAcceptance(t)
 	review := run.AcceptanceReview

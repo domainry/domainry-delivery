@@ -25,8 +25,9 @@ func TestDeliveryMonitoringSnapshotUsesDurableLifecycleFacts(t *testing.T) {
 			{ID: "monitoring-feature-started", Code: "F-002", Status: productdomain.FeatureDelivering, CurrentRevision: 1, ConfirmedRevision: 1, DeliverySequence: 2, QueuedAt: &recentQueued, DeliveryRunID: "monitoring-run", CreatedAt: recentQueued, UpdatedAt: now.Add(-time.Minute)},
 		},
 	})
-	seedAttachments(t, store, "monitoring-tenant", "monitoring-product", "monitoring-feature-backlog", 2, now)
-	seedAttachments(t, store, "monitoring-tenant", "monitoring-product", "acceptance-monitoring-run", 3, now)
+	// Identical owner IDs, even those starting with "acceptance-", are distinct.
+	seedAttachments(t, store, "monitoring-tenant", "monitoring-product", attachment.ForFeature("acceptance-monitoring-run"), 2, now)
+	seedAttachments(t, store, "monitoring-tenant", "monitoring-product", attachment.ForAcceptance("acceptance-monitoring-run"), 3, now)
 	resolved := now.Add(-time.Minute)
 	unknownStarted := now.Add(-2 * time.Minute)
 	seedRun(t, store, deliveryrun.DeliveryRun{
@@ -61,12 +62,16 @@ func TestDeliveryMonitoringSnapshotUsesDurableLifecycleFacts(t *testing.T) {
 	}
 }
 
-func seedAttachments(t *testing.T, store *Store, tenantID, productID, scopeID string, count int, now time.Time) {
+func seedAttachments(t *testing.T, store *Store, tenantID, productID string, scope attachment.Scope, count int, now time.Time) {
 	t.Helper()
+	buildID := ""
+	if scope.Kind() == attachment.AcceptanceKind {
+		buildID = "monitoring-build"
+	}
 	for index := 0; index < count; index++ {
-		id := fmt.Sprintf("attachment-%s-%d", scopeID, index)
-		_, err := store.PutAttachment(t.Context(), tenantID, productID, scopeID, attachment.Metadata{
-			ID: id, Filename: id + ".txt", ContentType: "text/plain", Bytes: 1, SHA256: strings.Repeat("a", 64), ContentRef: "domainry-delivery/" + id,
+		id := fmt.Sprintf("attachment-%s-%d", scope.Kind(), index)
+		_, err := store.PutAttachment(t.Context(), tenantID, productID, scope, attachment.Metadata{
+			ID: id, BuildID: buildID, Filename: id + ".txt", ContentType: "text/plain", Bytes: 1, SHA256: strings.Repeat("a", 64), ContentRef: "domainry-delivery/" + id,
 			Active: true, Revision: 1, CreatedBy: "monitor", DeviceID: "device", CreatedAt: now.Add(time.Duration(index) * time.Second).UnixMilli(),
 		})
 		if err != nil {

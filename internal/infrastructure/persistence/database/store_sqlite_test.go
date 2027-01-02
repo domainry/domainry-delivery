@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/domainry/domainry-delivery/internal/domain/deliveryrun"
 	productdomain "github.com/domainry/domainry-delivery/internal/domain/product"
 	"github.com/domainry/domainry-delivery/internal/testfixture"
+	"github.com/domainry/domainry-delivery/internal/utcjson"
 	_ "modernc.org/sqlite"
 )
 
@@ -580,11 +582,35 @@ func TestDeliveryStartAndSuccessfulInstallAreAtomic(t *testing.T) {
 		"check_id": "RC-01", "status": "passed", "note": "Configuration and rollback evidence verified.",
 		"evidence_refs": []string{"workspace:" + verifiedGitRevision + "#evidence:evidence/release/RC-01.md"},
 	})
+	var reviews []deliveryrun.Projection
+	review := func() {
+		t.Helper()
+		saved, err := service.Get(readRun, run.TenantID, run.ID)
+		if err != nil || saved.Revision != run.Revision {
+			t.Fatalf("read human release review: %v", err)
+		}
+		reviews = append(reviews, deliveryrun.ProjectionFor(saved))
+	}
+	review()
 	run = dispatchRunCommand(t, ctx, service, run, "release-prepare", delivery.Actor{ID: "m-product", Kind: delivery.ActorHuman}, "release.prepare", map[string]any{
 		"version": "1.1.0", "environment_ref": "env://production/greenfit",
 	})
+	review()
 	run = dispatchRunCommand(t, ctx, service, run, "release-approve", delivery.Actor{ID: "m-release", Kind: delivery.ActorHuman}, "release.approve", map[string]any{
 		"release_id": "REL-001",
+	})
+	// Preserve a failed attempt from a prior release of the same executable.
+	// An explicit replacement supersedes it, even after going offline.
+	adapter := delivery.Actor{ID: "deployment-adapter", Kind: delivery.ActorSystem}
+	run = dispatchRunCommand(t, ctx, service, run, "platform-failure", adapter, "release.deploy_result", map[string]any{
+		"release_id": "REL-001", "outcome": "failure", "failure_kind": "platform",
+		"environment_ref": "env://production/greenfit", "receipt_ref": "deployment://greenfit/platform-failure",
+	})
+	run = dispatchRunCommand(t, ctx, service, run, "replace-prepare", delivery.Actor{ID: "m-product", Kind: delivery.ActorHuman}, "release.prepare", map[string]any{
+		"version": "1.1.1", "environment_ref": "env://production/greenfit",
+	})
+	run = dispatchRunCommand(t, ctx, service, run, "replace-approve", delivery.Actor{ID: "m-release", Kind: delivery.ActorHuman}, "release.approve", map[string]any{
+		"release_id": "REL-002",
 	})
 	readContext := application.WithTrustedPrincipal(ctx, product.TenantID, delivery.Actor{ID: "reader", Kind: delivery.ActorHuman}, application.PermissionProductRead)
 	beforeSmoke, err := service.GetProduct(readContext, product.TenantID, product.ID)
@@ -592,16 +618,15 @@ func TestDeliveryStartAndSuccessfulInstallAreAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	approved := run
-	adapter := delivery.Actor{ID: "deployment-adapter", Kind: delivery.ActorSystem}
 	probe := map[string]any{
-		"release_id": "REL-001", "outcome": "smoke_passed", "environment_ref": "env://production/greenfit",
+		"release_id": "REL-002", "outcome": "smoke_passed", "environment_ref": "env://production/greenfit",
 		"receipt_ref": "deployment://greenfit/smoke",
 	}
 	run = dispatchRunCommand(t, ctx, service, approved, "sqlite-probe", adapter, "release.deploy_result", probe)
 	repeated := dispatchRunCommand(t, ctx, service, approved, "sqlite-probe", adapter, "release.deploy_result", probe)
 	smokeRun, err := service.Get(readRun, run.TenantID, run.ID)
 	if err != nil || smokeRun.Stage != deliveryrun.StageRelease || run.Revision != repeated.Revision || smokeRun.Revision != run.Revision ||
-		len(smokeRun.Releases[0].DeploymentAttempts) != 1 || smokeRun.Releases[0].Status != deliveryrun.ReleaseSmokePassed {
+		len(smokeRun.Releases[1].DeploymentAttempts) != 1 || smokeRun.Releases[1].Status != deliveryrun.ReleaseSmokePassed {
 		t.Fatalf("smoke receipt was lost or repeated: %v", err)
 	}
 	afterSmoke, err := service.GetProduct(readContext, product.TenantID, product.ID)
@@ -611,22 +636,32 @@ func TestDeliveryStartAndSuccessfulInstallAreAtomic(t *testing.T) {
 	deploymentCommand := delivery.Command{
 		ClientID: "run-command-deploy-success", ExpectedRevision: run.Revision,
 		Actor: delivery.Actor{ID: "deployment-adapter", Kind: delivery.ActorSystem}, Type: "release.deploy_result",
-		Payload: json.RawMessage(`{"release_id":"REL-001","outcome":"success","environment_ref":"env://production/greenfit","launch_url":"https://greenfit.example.test","receipt_ref":"deployment://greenfit/1.1.0"}`),
+		Payload: json.RawMessage(`{"release_id":"REL-002","outcome":"success","environment_ref":"env://production/greenfit","launch_url":"https://greenfit.example.test","receipt_ref":"verdent://deployments/greenfit/versions/v1"}`),
 	}
 	deploymentContext := application.WithTrustedPrincipal(ctx, run.TenantID, deploymentCommand.Actor, application.PermissionDeploymentRecord)
+	snapshots := []deliveryrun.Projection{deliveryrun.ProjectionFor(smokeRun)}
+	snapshot := func() {
+		t.Helper()
+		saved, err := service.Get(readRun, run.TenantID, run.ID)
+		if err != nil || saved.Revision != run.Revision {
+			t.Fatalf("read deployment projection: %v", err)
+		}
+		snapshots = append(snapshots, deliveryrun.ProjectionFor(saved))
+	}
 	run, err = service.Dispatch(deploymentContext, run.TenantID, run.ID, deploymentCommand)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.Stage != deliveryrun.StageLive || run.Releases[0].CodeRevision != verifiedGitRevision || len(run.Releases[0].DeploymentAttempts) != 2 ||
-		run.Releases[0].DeploymentAttempts[0].ReceiptRef != "deployment://greenfit/smoke" || run.Releases[0].DeploymentAttempts[1].ReceiptRef != "deployment://greenfit/1.1.0" {
-		t.Fatalf("successful deployment lost release evidence: %#v", run.Releases[0])
+	if run.Stage != deliveryrun.StageLive || run.Releases[1].CodeRevision != verifiedGitRevision || len(run.Releases[1].DeploymentAttempts) != 2 ||
+		run.Releases[1].DeploymentAttempts[0].ReceiptRef != "deployment://greenfit/smoke" || run.Releases[1].DeploymentAttempts[1].ReceiptRef != "verdent://deployments/greenfit/versions/v1" {
+		t.Fatalf("successful deployment lost release evidence: %#v", run.Releases[1])
 	}
+	snapshot()
 	installedProduct, err := service.GetProduct(readContext, product.TenantID, product.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if installedProduct.Revision != 3 || installedProduct.CurrentDefinitionRevision != product.CurrentDefinitionRevision+1 || installedProduct.CurrentReleaseRevision != product.CurrentReleaseRevision+1 || installedProduct.Features[0].Status != productdomain.FeatureInstalled || installedProduct.Features[0].InstalledReleaseID != "REL-001" || installedProduct.CurrentDeployment == nil || installedProduct.CurrentDeployment.LaunchURL != "https://greenfit.example.test" {
+	if installedProduct.Revision != 3 || installedProduct.CurrentDefinitionRevision != product.CurrentDefinitionRevision+1 || installedProduct.CurrentReleaseRevision != product.CurrentReleaseRevision+1 || installedProduct.Features[0].Status != productdomain.FeatureInstalled || installedProduct.Features[0].InstalledReleaseID != "REL-002" || installedProduct.CurrentDeployment == nil || installedProduct.CurrentDeployment.LaunchURL != "https://greenfit.example.test" {
 		t.Fatalf("live delivery was not atomically installed: %#v", installedProduct)
 	}
 	if len(installedProduct.Revisions) != len(product.Revisions)+1 {
@@ -643,7 +678,7 @@ func TestDeliveryStartAndSuccessfulInstallAreAtomic(t *testing.T) {
 		t.Fatalf("deployment retry installed the feature twice: before=%d after=%d", installedProduct.Revision, afterRetry.Revision)
 	}
 	run = dispatchRunCommand(t, ctx, service, run, "unpublish", delivery.Actor{ID: "deployment-adapter", Kind: delivery.ActorSystem}, "release.deploy_result", map[string]any{
-		"release_id": "REL-001", "outcome": "unpublished", "environment_ref": "env://production/greenfit", "receipt_ref": "deployment://greenfit/1.1.0",
+		"release_id": "REL-002", "outcome": "unpublished", "environment_ref": "env://production/greenfit", "receipt_ref": "verdent://deployments/greenfit/versions/v1",
 	})
 	unpublished, err := service.GetProduct(readContext, product.TenantID, product.ID)
 	if err != nil {
@@ -664,15 +699,102 @@ func TestDeliveryStartAndSuccessfulInstallAreAtomic(t *testing.T) {
 	if string(actualJSON) != string(expectedJSON) || unpublished.Revision != installedProduct.Revision+1 {
 		t.Fatalf("unpublish changed installed history or failed to clear current deployment: %s", actualJSON)
 	}
+	// A delayed acknowledgement may be replayed with its original idempotency
+	// key. A new command must not resurrect the removed cloud version.
+	if _, err := service.Dispatch(deploymentContext, run.TenantID, run.ID, deploymentCommand); err != nil {
+		t.Fatal(err)
+	}
+	stale := deploymentCommand
+	stale.ClientID, stale.ExpectedRevision = "late-success", run.Revision
+	if _, err := service.Dispatch(deploymentContext, run.TenantID, run.ID, stale); err == nil {
+		t.Error("a new command reused an unpublished deployment receipt")
+	}
+	stale.ClientID = "late-superseded"
+	stale.Payload = json.RawMessage(`{"release_id":"REL-001","outcome":"success","environment_ref":"env://production/greenfit","launch_url":"https://greenfit.example.test","receipt_ref":"verdent://deployments/greenfit/versions/late"}`)
+	if _, err := service.Dispatch(deploymentContext, run.TenantID, run.ID, stale); err == nil {
+		t.Fatal("a fresh receipt resurrected an earlier release after unpublish")
+	}
+	afterStale, err := service.GetProduct(readContext, product.TenantID, product.ID)
+	if err != nil || !reflect.DeepEqual(unpublished, afterStale) {
+		t.Fatalf("late success changed the installed product: deployment restored=%v err=%v", afterStale.CurrentDeployment != nil, err)
+	}
+	storedRun, err := service.Get(readRun, run.TenantID, run.ID)
+	if err != nil || storedRun.Revision != run.Revision || storedRun.Stage != deliveryrun.StageRelease ||
+		len(storedRun.Releases) != 2 || storedRun.Releases[0].Status != deliveryrun.ReleaseFailed || len(storedRun.Releases[0].DeploymentAttempts) != 1 ||
+		storedRun.Releases[1].Status != deliveryrun.ReleaseUnpublished || len(storedRun.Releases[1].DeploymentAttempts) != 3 {
+		t.Fatalf("rejected deployment changed release history: %v", err)
+	}
+	snapshot()
 	run = dispatchRunCommand(t, ctx, service, run, "republish", delivery.Actor{ID: "deployment-adapter", Kind: delivery.ActorSystem}, "release.deploy_result", map[string]any{
-		"release_id": "REL-001", "outcome": "success", "environment_ref": "env://production/greenfit", "launch_url": "https://greenfit.example.test", "receipt_ref": "deployment://greenfit/republish",
+		"release_id": "REL-002", "outcome": "success", "environment_ref": "env://production/greenfit", "launch_url": "https://greenfit.example.test", "receipt_ref": "verdent://deployments/greenfit/versions/v2",
 	})
 	republished, err := service.GetProduct(readContext, product.TenantID, product.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if republished.CurrentDeployment == nil || republished.CurrentDeployment.ReceiptRef != "deployment://greenfit/republish" || len(republished.Revisions) != len(installedProduct.Revisions) || len(run.Releases) != 1 {
+	if republished.CurrentDeployment == nil || republished.CurrentDeployment.ReceiptRef != "verdent://deployments/greenfit/versions/v2" || len(republished.Revisions) != len(installedProduct.Revisions) || len(run.Releases) != 2 {
 		t.Fatalf("republish lost deployment or duplicated installation: %#v", republished)
+	}
+	snapshot()
+	if path := os.Getenv("DOMAINRY_TEST_UNPUBLISH_PROJECTIONS"); path != "" {
+		raw, err := utcjson.Marshal(snapshots)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Same executable, release and address. Each unknown result still needs
+	// its own human decision, separate from the platform receipt.
+	approver := delivery.Actor{ID: "m-release", Kind: delivery.ActorHuman}
+	for _, version := range []string{"v3", "v4"} {
+		receipt := "verdent://deployments/greenfit/versions/" + version
+		run = dispatchRunCommand(t, ctx, service, run, "unknown-"+version, adapter, "release.deploy_result", map[string]any{
+			"release_id": "REL-002", "outcome": "unknown", "environment_ref": "env://production/greenfit",
+			"launch_url": "https://greenfit.example.test", "receipt_ref": receipt,
+		})
+		review()
+		attempts := run.Releases[1].DeploymentAttempts
+		pending := attempts[len(attempts)-1]
+		if pending.ResolvedAt != nil || pending.ReviewRef != "" || pending.ReceiptRef != receipt || run.Stage == deliveryrun.StageLive {
+			t.Fatal("unknown attempt was treated as a completed deployment")
+		}
+		if version == "v4" {
+			reviewer := application.WithTrustedPrincipal(ctx, run.TenantID, approver, application.PermissionDeliveryRunWrite)
+			stale := delivery.Command{
+				ClientID: "stale-review", ExpectedRevision: reviews[2].Revision, Type: "release.reconcile", Actor: approver,
+				Payload: json.RawMessage(`{"release_id":"REL-002","outcome":"success","launch_url":"https://greenfit.example.test/","receipt_ref":"review://stale"}`),
+			}
+			_, err := service.Dispatch(reviewer, run.TenantID, run.ID, stale)
+			if conflict, ok := err.(*delivery.Error); !ok || conflict.Code != "revision_conflict" {
+				t.Fatalf("expected revision conflict for the previous deployment review, got %v", err)
+			}
+		}
+		run = dispatchRunCommand(t, ctx, service, run, "confirm-"+version, approver, "release.reconcile", map[string]any{
+			"release_id": "REL-002", "outcome": "success", "launch_url": "https://greenfit.example.test/",
+			"receipt_ref": "review://greenfit/" + version,
+		})
+		review()
+		saved := reviews[len(reviews)-1].Releases[1].DeploymentAttempts
+		resolved := saved[len(saved)-1]
+		if len(saved) != len(attempts) || resolved.ID != pending.ID || resolved.ResolvedAt == nil ||
+			resolved.ReceiptRef != receipt || resolved.ReviewRef != "review://greenfit/"+version || run.Stage != deliveryrun.StageLive {
+			t.Fatal("reconciliation did not preserve both receipts on the original attempt")
+		}
+		current, err := service.GetProduct(readContext, product.TenantID, product.ID)
+		if err != nil || current.CurrentDeployment == nil || current.CurrentDeployment.ReceiptRef != receipt || len(current.Revisions) != len(installedProduct.Revisions) {
+			t.Fatalf("review did not update exactly the deployed version: %v", err)
+		}
+	}
+	if path := os.Getenv("DOMAINRY_TEST_RELEASE_REVIEW_PROJECTIONS"); path != "" {
+		raw, err := utcjson.Marshal(reviews)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

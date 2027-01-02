@@ -17,13 +17,18 @@ type ProductRepository interface {
 	TransactProduct(context.Context, string, string, Mutation, uint64, func(*product.Product) error) (product.Product, error)
 }
 
+// ScreenshotLookup reads only this run's attachments inside the command
+// transaction, after replay and expected-revision checks.
+type ScreenshotLookup func(attachmentID string) (attachmentdomain.Metadata, error)
+type RunMutation func(*deliveryrun.DeliveryRun, ScreenshotLookup) error
+
 // DeliveryRunRepository owns DeliveryRun aggregate reads and commits. The
 // Product callback exists only for the atomic installation transition.
 type DeliveryRunRepository interface {
 	Get(context.Context, string, string) (deliveryrun.DeliveryRun, error)
 	ListDeliveryRuns(context.Context, string, string) ([]deliveryrun.DeliveryRun, error)
 	ListDeliveryRunSummaries(context.Context, string, string) ([]deliveryrun.Summary, error)
-	Transact(context.Context, string, string, Mutation, uint64, func(*deliveryrun.DeliveryRun) error, func(*product.Product, *deliveryrun.DeliveryRun) error) (deliveryrun.DeliveryRun, error)
+	Transact(context.Context, string, string, Mutation, uint64, RunMutation, func(*product.Product, *deliveryrun.DeliveryRun) error) (deliveryrun.DeliveryRun, error)
 }
 
 // LifecycleRepository commits transitions that create or mutate both Product
@@ -41,10 +46,10 @@ type ConversationRepository interface {
 }
 
 type AttachmentRepository interface {
-	PutAttachment(context.Context, string, string, string, attachmentdomain.Metadata) (attachmentdomain.Metadata, error)
-	GetAttachment(context.Context, string, string, string, string) (attachmentdomain.Metadata, error)
-	ListAttachments(context.Context, string, string, string) ([]attachmentdomain.Metadata, error)
-	RemoveAttachment(context.Context, string, string, string, string, string, string, uint64) (attachmentdomain.Metadata, error)
+	PutAttachment(context.Context, string, string, attachmentdomain.Scope, attachmentdomain.Metadata) (attachmentdomain.Metadata, error)
+	GetAttachment(context.Context, string, string, attachmentdomain.Scope, string) (attachmentdomain.Metadata, error)
+	ListAttachments(context.Context, string, string, attachmentdomain.Scope) ([]attachmentdomain.Metadata, error)
+	RemoveAttachment(context.Context, string, string, attachmentdomain.Scope, string, string, string, uint64) (attachmentdomain.Metadata, error)
 }
 
 type Ports struct {

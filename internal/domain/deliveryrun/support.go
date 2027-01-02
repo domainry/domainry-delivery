@@ -66,15 +66,6 @@ func validateProductRevisionContent(value ProductRevisionContent, requireResolve
 	return product.ValidateProductRevisionContent(value, requireResolvedDecisions)
 }
 
-func findRelease(run *DeliveryRun, id string) *Release {
-	for index := range run.Releases {
-		if run.Releases[index].ID == id {
-			return &run.Releases[index]
-		}
-	}
-	return nil
-}
-
 func findTestCase(run *DeliveryRun, id string) *TestCase {
 	for index := range run.TestCases {
 		if run.TestCases[index].ID == id {
